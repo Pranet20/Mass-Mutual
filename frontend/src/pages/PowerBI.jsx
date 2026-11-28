@@ -47,6 +47,16 @@ export const PowerBI = () => {
       .finally(() => setIsRefreshing(false));
   };
 
+  const handleOpenPowerBIStudio = async () => {
+    try {
+      await axios.post('/api/powerbi/launch-desktop');
+    } catch {
+      // Backend may be remote on Render
+    }
+    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+    window.open(`/api/reports/audit-package-html?token=${encodeURIComponent(token)}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleDownloadPBIX = () => {
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
     window.location.href = `/api/powerbi/pbix?token=${encodeURIComponent(token)}`;
@@ -197,12 +207,22 @@ export const PowerBI = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleOpenPowerBIStudio}
+            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Directly Open Power BI Studio Interactive Report Canvas"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Open Power BI Studio</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleDownloadPBIX}
             disabled={downloadingPBIX}
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95"
             title="Download Corporate_Travel_Analytics.pbix master report"
           >
-            <Laptop className="w-3.5 h-3.5 text-amber-300" />
+            <Download className="w-3.5 h-3.5 text-amber-300" />
             <span>{downloadingPBIX ? 'Downloading...' : 'Download .pbix File'}</span>
           </button>
 
@@ -222,7 +242,7 @@ export const PowerBI = () => {
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 border border-slate-700 cursor-pointer"
             title="Download Executive Strategic Memo"
           >
-            <Download className="w-3.5 h-3.5 text-slate-300" />
+            <FileText className="w-3.5 h-3.5 text-slate-300" />
             <span>C-Suite Memo</span>
           </button>
 

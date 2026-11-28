@@ -107,9 +107,15 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
       });
   }, []);
 
-  const handleOpenPowerBIStudio = () => {
-    const url = embedConfig?.web_report_url || 'https://app.powerbi.com';
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const handleOpenPowerBIStudio = async () => {
+    try {
+      await axios.post('/api/powerbi/launch-desktop');
+    } catch {
+      // Backend may be remote on Render
+    }
+    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+    const reportUrl = embedConfig?.web_report_url || `/api/reports/audit-package-html?token=${encodeURIComponent(token)}`;
+    window.open(reportUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleOpenWebReport = () => {
