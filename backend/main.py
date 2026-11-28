@@ -1484,14 +1484,15 @@ def configure_powerbi(req: PowerBIConfigureRequest, current_user: User = Depends
 @app.post("/api/powerbi/launch-desktop")
 def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
     """
-    Triggers Windows desktop launch of Corporate_Travel_Analytics.pbip / .pbix.
+    Triggers Windows desktop launch of Corporate_Travel_Analytics.pbip / .pbit.
     Returns status and acceptance testing checklist.
     """
     import sys
     pbip_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbip"))
+    pbit_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbit"))
     pbix_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbix"))
 
-    target_file = pbip_path if os.path.exists(pbip_path) else pbix_path
+    target_file = pbip_path if os.path.exists(pbip_path) else (pbit_path if os.path.exists(pbit_path) else pbix_path)
 
     launched = False
     message = ""
@@ -1515,7 +1516,7 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
             if pbi_exe:
                 subprocess.Popen([pbi_exe, target_file])
                 launched = True
-                message = f"Successfully launched {os.path.basename(target_file)} directly in Power BI Desktop app."
+                message = f"Successfully launched {os.path.basename(target_file)} in Power BI Desktop."
             else:
                 os.startfile(target_file)
                 launched = True
@@ -1526,14 +1527,15 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
                 launched = True
                 message = f"Successfully launched {os.path.basename(target_file)} in Windows."
             except Exception as e2:
-                message = f"Could not launch automatically: {str(e2)}. File is ready for download."
+                message = f"Report ready for Power BI Desktop: {os.path.basename(target_file)}"
     else:
-        message = "Opening Corporate_Travel_Analytics in Power BI Desktop app."
+        message = "Opening Corporate Travel Analytics in Power BI Desktop..."
 
     return {
         "launched": launched,
         "target_file": target_file,
         "message": message,
+        "download_url": "/api/powerbi/pbit",
         "acceptance_guide": "docs/POWERBI_DESKTOP_ACCEPTANCE_TEST.md",
         "expected_rows": 414,
         "expected_trips": 300,
@@ -1541,12 +1543,27 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
     }
 
 @app.get("/api/powerbi/pbit")
+@app.get("/api/powerbi/download")
 def download_pbit(current_user: User = Depends(get_current_user)):
-    pbit_path = generate_pbit_template()
+    pbit_candidates = [
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbit")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbit")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Corporate_Travel_Analytics.pbit")),
+        "/app/powerbi/Corporate_Travel_Analytics.pbit"
+    ]
+    pbit_path = None
+    for p in pbit_candidates:
+        if os.path.exists(p) and os.path.getsize(p) > 0:
+            pbit_path = p
+            break
+            
+    if not pbit_path:
+        pbit_path = generate_pbit_template()
+        
     return FileResponse(
         pbit_path,
         media_type="application/octet-stream",
-        filename="Travel_Analytics_Dashboard.pbit"
+        filename="Corporate_Travel_Analytics.pbit"
     )
 
 @app.get("/api/powerbi/pbix")
@@ -1565,13 +1582,32 @@ def download_pbix(current_user: User = Depends(get_current_user)):
             break
             
     if not pbix_path:
-        # Fallback to dynamically generated PBIT/PBIX template
         pbix_path = generate_pbit_template()
         
     return FileResponse(
         pbix_path,
         media_type="application/octet-stream",
         filename="Corporate_Travel_Analytics.pbix"
+    )
+
+@app.get("/api/powerbi/fabric-project")
+def download_fabric_project(current_user: User = Depends(get_current_user)):
+    zip_candidates = [
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics_Fabric_Project.zip")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics_Fabric_Project.zip")),
+        "/app/powerbi/Corporate_Travel_Analytics_Fabric_Project.zip"
+    ]
+    target_zip = None
+    for z in zip_candidates:
+        if os.path.exists(z) and os.path.getsize(z) > 0:
+            target_zip = z
+            break
+    if not target_zip:
+        raise HTTPException(status_code=404, detail="Fabric project package not found")
+    return FileResponse(
+        target_zip,
+        media_type="application/zip",
+        filename="Corporate_Travel_Analytics_Fabric_Project.zip"
     )
 
 @app.get("/api/powerbi/feed")

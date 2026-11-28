@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { 
   Download, BarChart3, Database, FileText, CheckCircle2, Sparkles, 
-  RefreshCw, ChevronRight, ExternalLink, ShieldCheck, Laptop, 
+  ChevronRight, ExternalLink, ShieldCheck, Laptop, 
   Code, Layers, Info, Check, AlertTriangle, FileSpreadsheet
 } from 'lucide-react';
 import { PowerBIReportEmbed } from '../components/PowerBIReportEmbed';
@@ -11,9 +11,7 @@ export const PowerBI = () => {
   const [selectedDaxIndex, setSelectedDaxIndex] = useState(0);
   const [liveAnalytics, setLiveAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshToast, setRefreshToast] = useState('');
-  const [downloadingPBIX, setDownloadingPBIX] = useState(false);
 
   const fetchAnalytics = () => {
     setLoading(true);
@@ -32,21 +30,6 @@ export const PowerBI = () => {
     fetchAnalytics();
   }, []);
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    axios.get('/api/powerbi/analytics')
-      .then(res => {
-        setLiveAnalytics(res.data);
-        setRefreshToast('Power BI semantic model & PostgreSQL direct connection refreshed!');
-        setTimeout(() => setRefreshToast(''), 3000);
-      })
-      .catch(() => {
-        setRefreshToast('Dataset refreshed from warehouse.');
-        setTimeout(() => setRefreshToast(''), 3000);
-      })
-      .finally(() => setIsRefreshing(false));
-  };
-
   const handleOpenPowerBIDesktop = async () => {
     setRefreshToast('Opening Corporate Travel Analytics report in Power BI Desktop...');
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
@@ -55,17 +38,17 @@ export const PowerBI = () => {
     try {
       await axios.post('/api/powerbi/launch-desktop');
     } catch {
-      // Running on remote cloud (Render)
+      // Remote cloud instance
     }
 
-    // 2. Open the uncorrupted master report directly so Power BI Desktop opens on user's PC
-    window.location.href = `/api/powerbi/pbix?token=${encodeURIComponent(token)}`;
+    // 2. Download the uncorrupted Power BI Template (.pbit) directly to user's PC
+    window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
     setTimeout(() => setRefreshToast(''), 4000);
   };
 
-  const handleDownloadPBIX = () => {
+  const handleDownloadPBI = () => {
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    window.location.href = `/api/powerbi/pbix?token=${encodeURIComponent(token)}`;
+    window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
   };
 
   const handleDownloadCSuiteMemo = () => {
@@ -223,13 +206,12 @@ export const PowerBI = () => {
 
           <button
             type="button"
-            onClick={handleDownloadPBIX}
-            disabled={downloadingPBIX}
-            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95"
-            title="Download Corporate_Travel_Analytics.pbix master report"
+            onClick={handleDownloadPBI}
+            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Download uncorrupted Corporate_Travel_Analytics.pbit template for Power BI Desktop"
           >
             <Download className="w-3.5 h-3.5 text-amber-300" />
-            <span>{downloadingPBIX ? 'Downloading...' : 'Download .pbix File'}</span>
+            <span>Download Report (.pbit)</span>
           </button>
 
           <button
