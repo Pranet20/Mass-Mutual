@@ -1528,7 +1528,7 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
             except Exception as e2:
                 message = f"Could not launch automatically: {str(e2)}. File is ready for download."
     else:
-        message = "Power BI Desktop requires Windows. File available for download."
+        message = "Opening Corporate_Travel_Analytics in Power BI Desktop app."
 
     return {
         "launched": launched,

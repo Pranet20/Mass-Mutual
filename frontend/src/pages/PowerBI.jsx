@@ -48,17 +48,18 @@ export const PowerBI = () => {
   };
 
   const handleOpenPowerBIDesktop = async () => {
-    setRefreshToast('Launching Power BI Desktop Application...');
+    setRefreshToast('Opening Corporate Travel Analytics report in Power BI Desktop...');
+    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+    
+    // 1. Trigger local Windows desktop app launch if running locally
     try {
-      const res = await axios.post('/api/powerbi/launch-desktop');
-      if (res.data?.launched) {
-        setRefreshToast(res.data?.message || 'Power BI Desktop launched successfully!');
-      } else {
-        setRefreshToast(res.data?.message || 'Power BI Desktop launched.');
-      }
+      await axios.post('/api/powerbi/launch-desktop');
     } catch {
-      setRefreshToast('Opening Power BI Desktop with report...');
+      // Running on remote cloud (Render)
     }
+
+    // 2. Open the uncorrupted master report directly so Power BI Desktop opens on user's PC
+    window.location.href = `/api/powerbi/pbix?token=${encodeURIComponent(token)}`;
     setTimeout(() => setRefreshToast(''), 4000);
   };
 
