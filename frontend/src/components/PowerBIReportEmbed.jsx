@@ -84,12 +84,50 @@ const CURRENCY_DATA = [
   { currency: 'SGD (S$)', spend_inr: 663710, rate: 63.50 }
 ];
 
-export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
+export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
   const [embedConfig, setEmbedConfig] = useState(null);
   const [embedStatus, setEmbedStatus] = useState('fallback_ready'); // 'fallback_ready' or 'ready'
   const [reportObj, setReportObj] = useState(null);
   const [simActivePage, setSimActivePage] = useState('page1');
   const [downloadingPBIX, setDownloadingPBIX] = useState(false);
+
+  // Derive dynamic datasets from live warehouse analytics when available
+  const dynamicMonthlyData = liveAnalytics?.monthly_trend?.length > 0
+    ? liveAnalytics.monthly_trend
+    : MONTHLY_DATA;
+
+  const dynamicDivisionData = liveAnalytics?.divisional_matrix?.length > 0
+    ? liveAnalytics.divisional_matrix.map(d => ({
+        division: d.name,
+        spend: d.spend,
+        budget: d.budget,
+        trips: d.trips,
+        legs: d.legs
+      }))
+    : DIVISION_DATA;
+
+  const dynamicRouteData = liveAnalytics?.routes?.length > 0
+    ? liveAnalytics.routes.map(r => ({
+        name: r.route || `${r.origin} → ${r.dest}`,
+        value: r.trips || r.legs || 1
+      }))
+    : ROUTE_DATA;
+
+  const dynamicKpis = {
+    totalTrips: liveAnalytics?.kpis?.total_trips ?? 322,
+    totalSpend: liveAnalytics?.kpis?.total_spend != null
+      ? `₹${Math.round(liveAnalytics.kpis.total_spend).toLocaleString('en-IN')}`
+      : '₹22,129,290',
+    completedBookings: liveAnalytics?.kpis?.flown_tickets ?? liveAnalytics?.kpis?.total_tickets ?? 304,
+    totalBudget: liveAnalytics?.kpis?.total_budget != null
+      ? `₹${Math.round(liveAnalytics.kpis.total_budget).toLocaleString('en-IN')}`
+      : '₹32,000,000',
+    budgetVariance: liveAnalytics?.kpis?.budget_variance != null
+      ? `₹${Math.round(liveAnalytics.kpis.budget_variance).toLocaleString('en-IN')}`
+      : '₹9,870,710',
+    variancePct: liveAnalytics?.kpis?.budget_variance_pct ?? 30.8,
+    activeEmployees: liveAnalytics?.compliance?.active_employees ?? 88,
+  };
 
   useEffect(() => {
     axios.get('/api/powerbi/embed-config')
@@ -189,18 +227,6 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
           <span className="text-white font-bold text-sm">Travel Desk Team — Airline Analytics Studio (5 Governed Pages)</span>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenPowerBIStudio}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center gap-1.5 cursor-pointer shadow-md transition-all active:scale-95"
-            title="Open Power BI Studio Web Workspace"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Open Power BI Studio</span>
-          </button>
-        </div>
       </div>
 
       {/* Main Visual Canvas Area */}
@@ -220,7 +246,7 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
                 </span>
               </h4>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Authoritative Governed Grain: 300 Distinct Journeys (DISTINCTCOUNT) • 414 Ticket Legs • INR 26.91M Total Spend
+                Authoritative Governed Grain: {dynamicKpis.totalTrips} Distinct Journeys (DISTINCTCOUNT) • {dynamicKpis.completedBookings} Ticket Legs • {dynamicKpis.totalSpend} Total Spend
               </p>
             </div>
           </div>
@@ -229,19 +255,19 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
               <div className="text-[10px] text-amber-400 font-mono font-bold uppercase">Total Distinct Trips</div>
-              <div className="text-2xl font-black text-white">322</div>
+              <div className="text-2xl font-black text-white">{dynamicKpis.totalTrips}</div>
               <div className="text-xs text-slate-400">vw_travel[trip_id] (DISTINCTCOUNT)</div>
             </div>
 
             <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
               <div className="text-[10px] text-emerald-400 font-mono font-bold uppercase">Total Flown Spend</div>
-              <div className="text-2xl font-black text-white">₹22,129,290</div>
+              <div className="text-2xl font-black text-white">{dynamicKpis.totalSpend}</div>
               <div className="text-xs text-slate-400">vw_travel[travelled_flag] = 'Y'</div>
             </div>
 
             <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
               <div className="text-[10px] text-indigo-400 font-mono font-bold uppercase">Completed Bookings</div>
-              <div className="text-2xl font-black text-white">304</div>
+              <div className="text-2xl font-black text-white">{dynamicKpis.completedBookings}</div>
               <div className="text-xs text-slate-400">Completed Flight Bookings Monitored</div>
             </div>
           </div>
@@ -260,7 +286,7 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
                 </div>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={MONTHLY_DATA}>
+                    <AreaChart data={dynamicMonthlyData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                       <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} />
                       <YAxis stroke="#94a3b8" fontSize={11} tickFormatter={(v) => `₹${v / 1000000}M`} />
@@ -282,7 +308,7 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
                 </div>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={DIVISION_DATA} layout="vertical" margin={{ left: 20 }}>
+                    <BarChart data={dynamicDivisionData} layout="vertical" margin={{ left: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                       <XAxis type="number" stroke="#94a3b8" fontSize={10} tickFormatter={(v) => `₹${v / 1000000}M`} />
                       <YAxis type="category" dataKey="division" stroke="#94a3b8" fontSize={10} width={110} />
@@ -311,7 +337,7 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
-                        data={ROUTE_DATA}
+                        data={dynamicRouteData}
                         cx="50%"
                         cy="50%"
                         innerRadius={65}
@@ -319,7 +345,7 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
                         paddingAngle={5}
                         dataKey="value"
                       >
-                        {ROUTE_DATA.map((entry, index) => (
+                        {dynamicRouteData.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
@@ -365,7 +391,7 @@ export const PowerBIReportEmbed = ({ onSwitchToFallback }) => {
               </div>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={DIVISION_DATA}>
+                  <BarChart data={dynamicDivisionData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                     <XAxis dataKey="division" stroke="#94a3b8" fontSize={10} angle={-10} textAnchor="end" height={40} />
                     <YAxis stroke="#94a3b8" fontSize={11} tickFormatter={(v) => `₹${v / 1000000}M`} />

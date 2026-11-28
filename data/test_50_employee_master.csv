@@ -1,0 +1,51 @@
+employee_id,employee_name,email,business_unit,department,designation,location,manager_id,effective_start_date,effective_end_date,quarterly_allowance_inr,is_current
+EMP-2001,Aarav Sharma,aarav.sharma@travelintelligence.com,Global Technology,Software Engineering,Lead Full Stack Engineer,Bengaluru,MGR-5001,2026-01-01,9999-12-31,240000.0,1
+EMP-2002,Diya Patel,diya.patel@travelintelligence.com,Global Technology,Cloud & DevOps,Senior Cloud Architect,Hyderabad,MGR-5001,2026-01-01,9999-12-31,280000.0,1
+EMP-2003,Kabir Mehta,kabir.mehta@travelintelligence.com,Finance & Actuarial,Corporate Treasury,Treasury Director,Mumbai,MGR-5001,2026-01-01,9999-12-31,320000.0,1
+EMP-2004,Ananya Iyer,ananya.iyer@travelintelligence.com,Operations & Risk,Internal Audit,Senior Risk Manager,Pune,MGR-5001,2026-01-01,9999-12-31,210000.0,1
+EMP-2005,Ishaan Verma,ishaan.verma@travelintelligence.com,Global Technology,Data & AI,Principal Data Scientist,Bengaluru,MGR-5001,2026-01-01,9999-12-31,300000.0,1
+EMP-2006,Rhea Sengupta,rhea.sengupta@travelintelligence.com,Sales & Marketing,Enterprise Sales,Regional Sales Director,Delhi,MGR-5001,2026-01-01,9999-12-31,260000.0,1
+EMP-2007,Aditya Nair,aditya.nair@travelintelligence.com,Human Resources,Talent Acquisition,Lead HR Business Partner,Chennai,MGR-5001,2026-01-01,9999-12-31,180000.0,1
+EMP-2008,Tanvi Joshi,tanvi.joshi@travelintelligence.com,Operations & Risk,Compliance,Chief Compliance Officer,Mumbai,MGR-5001,2026-01-01,9999-12-31,350000.0,1
+EMP-2009,Arjun Reddy,arjun.reddy@travelintelligence.com,Global Technology,Cybersecurity,Lead Security Architect,Hyderabad,MGR-5001,2026-01-01,9999-12-31,270000.0,1
+EMP-2010,Sneha Kulkarni,sneha.kulkarni@travelintelligence.com,Finance & Actuarial,Financial Planning,Senior Financial Analyst,Pune,MGR-5001,2026-01-01,9999-12-31,200000.0,1
+EMP-2011,Vikram Deshmukh,vikram.deshmukh@travelintelligence.com,Executive Leadership,Executive Committee,VP Corporate Strategy,Mumbai,MGR-5001,2026-01-01,9999-12-31,450000.0,1
+EMP-2012,Pooja Rao,pooja.rao@travelintelligence.com,Sales & Marketing,Client Success,Enterprise Account Manager,Bengaluru,MGR-5001,2026-01-01,9999-12-31,220000.0,1
+EMP-2013,Siddharth Bhat,siddharth.bhat@travelintelligence.com,Global Technology,Infrastructure,Senior Systems Engineer,Hyderabad,MGR-5001,2026-01-01,9999-12-31,230000.0,1
+EMP-2014,Meera Pillai,meera.pillai@travelintelligence.com,Finance & Actuarial,Actuarial Science,Lead Actuary,Kochi,MGR-5001,2026-01-01,9999-12-31,290000.0,1
+EMP-2015,Karan Kapoor,karan.kapoor@travelintelligence.com,Operations & Risk,Enterprise Operations,Operations Director,Gurugram,MGR-5001,2026-01-01,9999-12-31,280000.0,1
+EMP-2016,Zara Khan,zara.khan@travelintelligence.com,Human Resources,People Operations,Senior HR Specialist,Delhi,MGR-5001,2026-01-01,9999-12-31,175000.0,1
+EMP-2017,Naveen Choudhury,naveen.choudhury@travelintelligence.com,Global Technology,Data Platform,Data Engineering Lead,Kolkata,MGR-5001,2026-01-01,9999-12-31,250000.0,1
+EMP-2018,Shalini Roy,shalini.roy@travelintelligence.com,Legal & HR,Corporate Governance,Senior Legal Counsel,Mumbai,MGR-5001,2026-01-01,9999-12-31,310000.0,1
+EMP-2019,Rohan Bhattacharya,rohan.b@travelintelligence.com,Sales & Marketing,Marketing Analytics,VP Product Marketing,Bengaluru,MGR-5001,2026-01-01,9999-12-31,290000.0,1
+EMP-2020,Divya Menon,divya.menon@travelintelligence.com,Operations & Risk,Business Continuity,Senior Continuity Specialist,Chennai,MGR-5001,2026-01-01,9999-12-31,195000.0,1
+EMP-2021,Manish Saxena,manish.saxena@travelintelligence.com,Global Technology,Quality Assurance,Lead QA Architect,Noida,MGR-5001,2026-01-01,9999-12-31,220000.0,1
+EMP-2022,Ankita Banerjee,ankita.b@travelintelligence.com,Finance & Actuarial,Tax & Audit,Lead Corporate Tax Manager,Kolkata,MGR-5001,2026-01-01,9999-12-31,260000.0,1
+EMP-2023,Gaurav Trivedi,gaurav.trivedi@travelintelligence.com,Executive Leadership,Executive Management,Chief Technology Officer,Bengaluru,MGR-5001,2026-01-01,9999-12-31,500000.0,1
+EMP-2024,Deepika Nambiar,deepika.n@travelintelligence.com,Global Technology,Product Management,Principal Product Manager,Bengaluru,MGR-5001,2026-01-01,9999-12-31,280000.0,1
+EMP-2025,Harsh Vardhan,harsh.v@travelintelligence.com,Operations & Risk,Procurement,Global Procurement Lead,Delhi,MGR-5001,2026-01-01,9999-12-31,240000.0,1
+EMP-2026,Kavya Murthy,kavya.murthy@travelintelligence.com,Human Resources,Learning & Development,Director Learning & Dev,Hyderabad,MGR-5001,2026-01-01,9999-12-31,210000.0,1
+EMP-2027,Prateek Mathur,prateek.mathur@travelintelligence.com,Sales & Marketing,Strategic Partnerships,Head of Global Alliances,Mumbai,MGR-5001,2026-01-01,9999-12-31,330000.0,1
+EMP-2028,Swati Chawla,swati.chawla@travelintelligence.com,Finance & Actuarial,Investment Management,Senior Investment Analyst,Gurugram,MGR-5001,2026-01-01,9999-12-31,270000.0,1
+EMP-2029,Nikhil Goswami,nikhil.g@travelintelligence.com,Global Technology,DevSecOps,Staff Security Engineer,Pune,MGR-5001,2026-01-01,9999-12-31,255000.0,1
+EMP-2030,Bhavna Jain,bhavna.jain@travelintelligence.com,Legal & HR,Ethics & Compliance,Chief Ethics Officer,Mumbai,MGR-5001,2026-01-01,9999-12-31,340000.0,1
+EMP-2031,Rahul Singhania,rahul.s@travelintelligence.com,Executive Leadership,Executive Management,Managing Director EMEA,Delhi,MGR-5001,2026-01-01,9999-12-31,480000.0,1
+EMP-2032,Pooja Hegde,pooja.hegde@travelintelligence.com,Global Technology,Site Reliability,Senior SRE Lead,Bengaluru,MGR-5001,2026-01-01,9999-12-31,245000.0,1
+EMP-2033,Varun Chopra,varun.chopra@travelintelligence.com,Sales & Marketing,Commercial Growth,Senior Account Executive,Chandigarh,MGR-5001,2026-01-01,9999-12-31,205000.0,1
+EMP-2034,Isha Agarwal,isha.agarwal@travelintelligence.com,Operations & Risk,Operational Excellence,Continuous Improvement Lead,Jaipur,MGR-5001,2026-01-01,9999-12-31,225000.0,1
+EMP-2035,Abhishek Tiwari,abhishek.t@travelintelligence.com,Finance & Actuarial,Risk & Capital,Capital Management Director,Mumbai,MGR-5001,2026-01-01,9999-12-31,310000.0,1
+EMP-2036,Ritika Das,ritika.das@travelintelligence.com,Global Technology,Mobile Engineering,Staff Android Engineer,Bengaluru,MGR-5001,2026-01-01,9999-12-31,235000.0,1
+EMP-2037,Sameer Qureshi,sameer.q@travelintelligence.com,Human Resources,Compensation & Benefits,Head Total Rewards,Hyderabad,MGR-5001,2026-01-01,9999-12-31,250000.0,1
+EMP-2038,Sanjana Somani,sanjana.s@travelintelligence.com,Legal & HR,Regulatory Affairs,VP Regulatory Compliance,Delhi,MGR-5001,2026-01-01,9999-12-31,325000.0,1
+EMP-2039,Karthik Sundaram,karthik.s@travelintelligence.com,Global Technology,Backend Platforms,Principal Architect,Chennai,MGR-5001,2026-01-01,9999-12-31,295000.0,1
+EMP-2040,Ayesha Siddiqui,ayesha.s@travelintelligence.com,Operations & Risk,Internal Controls,Senior Audit Specialist,Lucknow,MGR-5001,2026-01-01,9999-12-31,200000.0,1
+EMP-2041,Tarun Khanna,tarun.khanna@travelintelligence.com,Sales & Marketing,Brand Strategy,VP Global Brand,Mumbai,MGR-5001,2026-01-01,9999-12-31,305000.0,1
+EMP-2042,Nandini Rangan,nandini.r@travelintelligence.com,Finance & Actuarial,Financial Reporting,Assistant Controller,Bengaluru,MGR-5001,2026-01-01,9999-12-31,240000.0,1
+EMP-2043,Yashwant Sinha,yashwant.s@travelintelligence.com,Global Technology,Machine Learning,Staff ML Engineer,Hyderabad,MGR-5001,2026-01-01,9999-12-31,285000.0,1
+EMP-2044,Priyanka Kaul,priyanka.kaul@travelintelligence.com,Operations & Risk,Vendor Management,Vendor Risk Director,Gurugram,MGR-5001,2026-01-01,9999-12-31,265000.0,1
+EMP-2045,Akash Deep,akash.deep@travelintelligence.com,Human Resources,Workplace Experience,Director Workplace Experience,Noida,MGR-5001,2026-01-01,9999-12-31,215000.0,1
+EMP-2046,Anuradha Dutta,anuradha.d@travelintelligence.com,Legal & HR,Employment Law,Senior Employment Counsel,Kolkata,MGR-5001,2026-01-01,9999-12-31,280000.0,1
+EMP-2047,Vikrant Yadav,vikrant.yadav@travelintelligence.com,Executive Leadership,Executive Management,Chief Commercial Officer,Mumbai,MGR-5001,2026-01-01,9999-12-31,470000.0,1
+EMP-2048,Pallavi Joshi,pallavi.j@travelintelligence.com,Global Technology,Frontend Engineering,Lead Web Architect,Pune,MGR-5001,2026-01-01,9999-12-31,230000.0,1
+EMP-2049,Devendra Chauhan,devendra.c@travelintelligence.com,Operations & Risk,Security & Safety,Global Security Manager,Bhopal,MGR-5001,2026-01-01,9999-12-31,220000.0,1
+EMP-2050,Simran Bedi,simran.bedi@travelintelligence.com,Sales & Marketing,Customer Expansion,Strategic Expansion Director,Delhi,MGR-5001,2026-01-01,9999-12-31,310000.0,1

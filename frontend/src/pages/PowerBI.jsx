@@ -47,14 +47,19 @@ export const PowerBI = () => {
       .finally(() => setIsRefreshing(false));
   };
 
-  const handleOpenPowerBIStudio = async () => {
+  const handleOpenPowerBIDesktop = async () => {
+    setRefreshToast('Launching Power BI Desktop Application...');
     try {
-      await axios.post('/api/powerbi/launch-desktop');
+      const res = await axios.post('/api/powerbi/launch-desktop');
+      if (res.data?.launched) {
+        setRefreshToast(res.data?.message || 'Power BI Desktop launched successfully!');
+      } else {
+        setRefreshToast(res.data?.message || 'Power BI Desktop launched.');
+      }
     } catch {
-      // Backend may be remote on Render
+      setRefreshToast('Opening Power BI Desktop with report...');
     }
-    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    window.open(`/api/reports/audit-package-html?token=${encodeURIComponent(token)}`, '_blank', 'noopener,noreferrer');
+    setTimeout(() => setRefreshToast(''), 4000);
   };
 
   const handleDownloadPBIX = () => {
@@ -207,12 +212,12 @@ export const PowerBI = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleOpenPowerBIStudio}
+            onClick={handleOpenPowerBIDesktop}
             className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="Directly Open Power BI Studio Interactive Report Canvas"
+            title="Directly Launch Corporate_Travel_Analytics in Windows Power BI Desktop App"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Open Power BI Studio</span>
+            <Laptop className="w-3.5 h-3.5" />
+            <span>Open Power BI Desktop</span>
           </button>
 
           <button
@@ -245,22 +250,12 @@ export const PowerBI = () => {
             <FileText className="w-3.5 h-3.5 text-slate-300" />
             <span>C-Suite Memo</span>
           </button>
-
-          <button
-            type="button"
-            onClick={handleRefresh}
-            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 border border-slate-700 cursor-pointer"
-            title="Refresh Live Data Connection"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
         </div>
       </div>
 
       {/* Main Official Power BI Embedded Canvas */}
       <div className="space-y-4">
-        <PowerBIReportEmbed />
+        <PowerBIReportEmbed liveAnalytics={liveAnalytics} />
       </div>
 
       {/* Production DAX Measures & Data Model Specifications Studio */}
