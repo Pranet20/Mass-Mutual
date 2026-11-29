@@ -55,15 +55,6 @@ def main():
         root_pbit = os.path.join(root_dir, "Corporate_Travel_Analytics.pbit")
         shutil.copy2(src_pbit, root_pbit)
         
-    # 5. Synchronize to user's Downloads folder
-    for fn in ["Corporate_Travel_Analytics.pbix", "Corporate_Travel_Analytics (1).pbix", "Corporate_Travel_Analytics (2).pbix"]:
-        dest = os.path.expanduser(f"~\\Downloads\\{fn}")
-        try:
-            shutil.copy2(dest_pbix, dest)
-            print(f"Synchronized: {dest}")
-        except Exception as e:
-            print(f"Notice: {e}")
-            
     print(f"SUCCESS: Assembled production-grade PBIX: {dest_pbix} ({os.path.getsize(dest_pbix)} bytes)")
 
 if __name__ == "__main__":
