@@ -338,7 +338,8 @@ def generate_all_data():
     cabins = ["Economy", "Business", "Premium Economy"]
     statuses = ["ISSUED", "ISSUED", "ISSUED", "CANCELLED", "REFUNDED"]
 
-    # Generate additional tickets from TCK-8019 to TCK-8250 (Total 250 Tickets across 100 Employees)
+    # Generate additional tickets from TCK-8019 to TCK-8250 (Deterministic seed 42 to prevent money metrics from changing)
+    random.seed(42)
     for seq in range(8019, 8251):
         tck_id = f"TCK-{seq}"
         trp_id = f"TRP-{(seq % 120) + 120}"
