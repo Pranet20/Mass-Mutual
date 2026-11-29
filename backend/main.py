@@ -1590,8 +1590,9 @@ def download_pbix(current_user: User = Depends(get_current_user)):
         filename="Corporate_Travel_Analytics.pbix"
     )
 
+@app.get("/api/powerbi/pbip")
 @app.get("/api/powerbi/fabric-project")
-def download_fabric_project(current_user: User = Depends(get_current_user)):
+def download_fabric_project():
     zip_candidates = [
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics_Fabric_Project.zip")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics_Fabric_Project.zip")),

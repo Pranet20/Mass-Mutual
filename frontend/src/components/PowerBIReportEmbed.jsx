@@ -222,10 +222,19 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
   return (
     <div className="bg-slate-900 rounded-3xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col space-y-3">
       {/* Power BI Canvas Header Bar */}
-      <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-xs">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="text-white font-bold text-sm">Travel Desk Team — Airline Analytics Studio (5 Governed Pages)</span>
+      <div className="px-6 py-4 bg-slate-950/90 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-sm shadow-emerald-400/50"></span>
+          <span className="px-2.5 py-1 rounded-md bg-blue-500/10 text-blue-300 font-bold text-xs uppercase tracking-wider border border-blue-500/20">
+            Travel Desk Team
+          </span>
+          <span className="text-white font-bold text-sm tracking-wide">
+            Airline Analytics Studio (5 Governed Pages)
+          </span>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono">
+          <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span>Live DirectQuery Synchronized</span>
         </div>
       </div>
 

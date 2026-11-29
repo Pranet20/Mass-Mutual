@@ -4,7 +4,7 @@ import json
 import shutil
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
-src_pbix = os.path.join(base_dir, "Corporate_Travel_Analytics_orig.pbix")
+src_pbix = os.path.join(base_dir, "Corporate_Travel_Analytics.pbix")
 out_pbit = os.path.join(base_dir, "Corporate_Travel_Analytics.pbit")
 
 with zipfile.ZipFile(src_pbix, "r") as z:
@@ -27,7 +27,7 @@ model_schema = {
                 "connectionDetails": {
                     "protocol": "postgresql",
                     "address": {
-                        "server": "127.0.0.1:5433",
+                        "server": "localhost:5433",
                         "database": "travel_analytics"
                     },
                     "authentication": None,
@@ -63,6 +63,23 @@ model_schema = {
                     {"name": "travel_summary", "dataType": "string", "sourceColumn": "travel_summary"},
                     {"name": "policy_compliance_status", "dataType": "string", "sourceColumn": "policy_compliance_status"},
                     {"name": "quarterly_allowance_inr", "dataType": "double", "sourceColumn": "quarterly_allowance_inr"}
+                ],
+                "partitions": [
+                    {
+                        "name": "vw_travel",
+                        "mode": "import",
+                        "source": {
+                            "type": "m",
+                            "expression": [
+                                "let",
+                                "    Source = try PostgreSQL.Database(\"localhost:5433\", \"travel_analytics\"){[Schema=\"public\",Item=\"vw_travel\"]}[Data]",
+                                "             otherwise try PostgreSQL.Database(\"127.0.0.1:5433\", \"travel_analytics\"){[Schema=\"public\",Item=\"vw_travel\"]}[Data]",
+                                "             otherwise Csv.Document(Web.Contents(\"http://localhost:8000/api/export/csv\"), [Delimiter=\",\", Columns=26, Encoding=65001, QuoteStyle=QuoteStyle.Rtf])",
+                                "in",
+                                "    Source"
+                            ]
+                        }
+                    }
                 ],
                 "measures": [
                     {"name": "Total Flown Spend", "expression": "CALCULATE(SUM(vw_travel[amount_inr]), vw_travel[travelled_flag] = \"Y\")"},
@@ -100,4 +117,4 @@ try:
 except Exception as e:
     print(f"Downloads copy note: {e}")
 
-print(f"Successfully generated clean PBIT: {out_pbit}, size: {os.path.getsize(out_pbit)} bytes")
+print(f"Successfully generated clean PBIT with partition: {out_pbit}, size: {os.path.getsize(out_pbit)} bytes")

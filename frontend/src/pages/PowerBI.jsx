@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { 
   Download, BarChart3, Database, FileText, CheckCircle2, Sparkles, 
-  ChevronRight, ExternalLink, ShieldCheck, Laptop, 
-  Code, Layers, Info, Check, AlertTriangle, FileSpreadsheet
+  ChevronRight, ExternalLink, ShieldCheck, 
+  Code, Layers, Info, Check, AlertTriangle, FileSpreadsheet, FolderArchive
 } from 'lucide-react';
 import { PowerBIReportEmbed } from '../components/PowerBIReportEmbed';
 
@@ -30,25 +30,18 @@ export const PowerBI = () => {
     fetchAnalytics();
   }, []);
 
-  const handleOpenPowerBIDesktop = async () => {
-    setRefreshToast('Opening Corporate Travel Analytics report in Power BI Desktop...');
+  const handleDownloadPBI = () => {
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    
-    // 1. Trigger local Windows desktop app launch if running locally
-    try {
-      await axios.post('/api/powerbi/launch-desktop');
-    } catch {
-      // Remote cloud instance
-    }
-
-    // 2. Download the uncorrupted Power BI Template (.pbit) directly to user's PC
+    setRefreshToast('Downloading Corporate Travel Analytics Power BI Template (.pbit)...');
     window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
     setTimeout(() => setRefreshToast(''), 4000);
   };
 
-  const handleDownloadPBI = () => {
+  const handleDownloadPBIP = () => {
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
+    setRefreshToast('Downloading Microsoft Fabric Project package (.pbip)...');
+    window.location.href = `/api/powerbi/pbip?token=${encodeURIComponent(token)}`;
+    setTimeout(() => setRefreshToast(''), 4000);
   };
 
   const handleDownloadCSuiteMemo = () => {
@@ -193,31 +186,31 @@ export const PowerBI = () => {
         </div>
 
         {/* Primary Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenPowerBIDesktop}
-            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="Directly Launch Corporate_Travel_Analytics in Windows Power BI Desktop App"
-          >
-            <Laptop className="w-3.5 h-3.5" />
-            <span>Open Power BI Desktop</span>
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handleDownloadPBI}
-            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="Download uncorrupted Corporate_Travel_Analytics.pbit template for Power BI Desktop"
+            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Download verified Corporate_Travel_Analytics.pbit template for Power BI Desktop"
           >
-            <Download className="w-3.5 h-3.5 text-amber-300" />
+            <Download className="w-3.5 h-3.5 text-slate-950" />
             <span>Download Report (.pbit)</span>
           </button>
 
           <button
             type="button"
+            onClick={handleDownloadPBIP}
+            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Download Microsoft Fabric Open Project package (.pbip)"
+          >
+            <FolderArchive className="w-3.5 h-3.5 text-amber-300" />
+            <span>Fabric Project (.pbip)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleDownload5PageReport}
-            className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md shadow-blue-600/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md shadow-blue-600/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
             title="Open 5-Page Interactive Governed Report View"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-blue-200" />
@@ -227,7 +220,7 @@ export const PowerBI = () => {
           <button
             type="button"
             onClick={handleDownloadCSuiteMemo}
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 border border-slate-700 cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 border border-slate-700 cursor-pointer"
             title="Download Executive Strategic Memo"
           >
             <FileText className="w-3.5 h-3.5 text-slate-300" />
