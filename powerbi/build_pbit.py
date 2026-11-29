@@ -14,7 +14,6 @@ def build_powerbi_pbit():
     csv_path = os.path.join(base_dir, "embedded_vw_travel.csv")
     live_csv_path = os.path.join(base_dir, "vw_travel.csv")
 
-    # Always pull latest data from database to ensure fresh dynamic data
     db_candidates = [
         os.path.abspath(os.path.join(base_dir, "..", "backend", "database", "travel_analytics.db")),
         os.path.abspath(os.path.join(base_dir, "database", "travel_analytics.db")),
@@ -67,70 +66,98 @@ def build_powerbi_pbit():
         "    Source = Csv.Document(EmbeddedData, [Delimiter=\",\", Encoding=65001, QuoteStyle=QuoteStyle.Rtf]),",
         "    #\"Promoted Headers\" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),",
         "    #\"Changed Type\" = Table.TransformColumnTypes(#\"Promoted Headers\",{",
-        "        {\"ticket_id\", type text},",
-        "        {\"trip_id\", type text},",
-        "        {\"employee_id\", type text},",
-        "        {\"employee_name\", type text},",
-        "        {\"business_unit\", type text},",
-        "        {\"business_group\", type text},",
-        "        {\"department\", type text},",
-        "        {\"issue_date\", type text},",
-        "        {\"travel_date\", type text},",
-        "        {\"return_date\", type text},",
-        "        {\"origin_city\", type text},",
-        "        {\"dest_city\", type text},",
-        "        {\"ticket_status\", type text},",
-        "        {\"amount_original\", type number},",
-        "        {\"currency\", type text},",
-        "        {\"fx_rate\", type number},",
-        "        {\"amount_inr\", type number},",
-        "        {\"booking_channel\", type text},",
-        "        {\"cabin_class\", type text},",
-        "        {\"travelled_flag\", type text},",
-        "        {\"trip_classification\", type text},",
-        "        {\"travel_summary\", type text},",
-        "        {\"policy_compliance_status\", type text},",
-        "        {\"quarterly_allowance_inr\", type number}",
+        "        {\"ticket_id\", type text}, {\"trip_id\", type text}, {\"batch_id\", type text}, {\"employee_id\", type text},",
+        "        {\"employee_name\", type text}, {\"business_unit\", type text}, {\"business_group\", type text}, {\"department\", type text},",
+        "        {\"issue_date\", type date}, {\"travel_date\", type date}, {\"return_date\", type date},",
+        "        {\"origin_city\", type text}, {\"origin_country\", type text}, {\"dest_city\", type text}, {\"dest_country\", type text},",
+        "        {\"origin_iso\", type text}, {\"dest_iso\", type text}, {\"ticket_status\", type text},",
+        "        {\"amount_original\", type number}, {\"currency\", type text}, {\"fx_rate\", type number}, {\"amount_inr\", type number},",
+        "        {\"fx_rate_date\", type date}, {\"fx_source\", type text}, {\"booking_channel\", type text}, {\"cabin_class\", type text},",
+        "        {\"travelled_flag\", type text}, {\"trip_classification\", type text}, {\"travel_summary\", type text},",
+        "        {\"policy_compliance_status\", type text}, {\"policy_violation_reason\", type text},",
+        "        {\"approval_status\", type text}, {\"rejection_reason\", type text}, {\"override_applied\", Int64.Type},",
+        "        {\"record_hash\", type text}, {\"source_file\", type text}, {\"updated_at\", type datetime}",
         "    })",
         "in",
         "    #\"Changed Type\""
     ]
 
+    columns_def = [
+        {"name": "ticket_id", "dataType": "string", "sourceColumn": "ticket_id"},
+        {"name": "trip_id", "dataType": "string", "sourceColumn": "trip_id"},
+        {"name": "batch_id", "dataType": "string", "sourceColumn": "batch_id"},
+        {"name": "employee_id", "dataType": "string", "sourceColumn": "employee_id"},
+        {"name": "employee_name", "dataType": "string", "sourceColumn": "employee_name"},
+        {"name": "business_unit", "dataType": "string", "sourceColumn": "business_unit"},
+        {"name": "business_group", "dataType": "string", "sourceColumn": "business_group"},
+        {"name": "department", "dataType": "string", "sourceColumn": "department"},
+        {"name": "issue_date", "dataType": "dateTime", "sourceColumn": "issue_date"},
+        {"name": "travel_date", "dataType": "dateTime", "sourceColumn": "travel_date"},
+        {"name": "return_date", "dataType": "dateTime", "sourceColumn": "return_date"},
+        {"name": "origin_city", "dataType": "string", "sourceColumn": "origin_city"},
+        {"name": "origin_country", "dataType": "string", "sourceColumn": "origin_country"},
+        {"name": "dest_city", "dataType": "string", "sourceColumn": "dest_city"},
+        {"name": "dest_country", "dataType": "string", "sourceColumn": "dest_country"},
+        {"name": "origin_iso", "dataType": "string", "sourceColumn": "origin_iso"},
+        {"name": "dest_iso", "dataType": "string", "sourceColumn": "dest_iso"},
+        {"name": "ticket_status", "dataType": "string", "sourceColumn": "ticket_status"},
+        {"name": "amount_original", "dataType": "double", "sourceColumn": "amount_original"},
+        {"name": "currency", "dataType": "string", "sourceColumn": "currency"},
+        {"name": "fx_rate", "dataType": "double", "sourceColumn": "fx_rate"},
+        {"name": "amount_inr", "dataType": "double", "sourceColumn": "amount_inr"},
+        {"name": "fx_rate_date", "dataType": "dateTime", "sourceColumn": "fx_rate_date"},
+        {"name": "fx_source", "dataType": "string", "sourceColumn": "fx_source"},
+        {"name": "booking_channel", "dataType": "string", "sourceColumn": "booking_channel"},
+        {"name": "cabin_class", "dataType": "string", "sourceColumn": "cabin_class"},
+        {"name": "travelled_flag", "dataType": "string", "sourceColumn": "travelled_flag"},
+        {"name": "trip_classification", "dataType": "string", "sourceColumn": "trip_classification"},
+        {"name": "travel_summary", "dataType": "string", "sourceColumn": "travel_summary"},
+        {"name": "policy_compliance_status", "dataType": "string", "sourceColumn": "policy_compliance_status"},
+        {"name": "policy_violation_reason", "dataType": "string", "sourceColumn": "policy_violation_reason"},
+        {"name": "approval_status", "dataType": "string", "sourceColumn": "approval_status"},
+        {"name": "rejection_reason", "dataType": "string", "sourceColumn": "rejection_reason"},
+        {"name": "override_applied", "dataType": "int64", "sourceColumn": "override_applied"},
+        {"name": "record_hash", "dataType": "string", "sourceColumn": "record_hash"},
+        {"name": "source_file", "dataType": "string", "sourceColumn": "source_file"},
+        {"name": "updated_at", "dataType": "dateTime", "sourceColumn": "updated_at"}
+    ]
+
+    measures_def = [
+        {"name": "Total Spend", "expression": "SUM(vw_travel[amount_inr])"},
+        {"name": "Total Spend INR", "expression": "SUM(vw_travel[amount_inr])"},
+        {"name": "Total Completed Spend INR", "expression": "CALCULATE(SUM(vw_travel[amount_inr]), vw_travel[travelled_flag] = \"Y\")"},
+        {"name": "Total Cancelled Spend INR", "expression": "CALCULATE(SUM(vw_travel[amount_inr]), vw_travel[travelled_flag] = \"N\")"},
+        {"name": "Total Trips", "expression": "DISTINCTCOUNT(vw_travel[trip_id])"},
+        {"name": "Trips with Travelled Legs", "expression": "CALCULATE(DISTINCTCOUNT(vw_travel[trip_id]), vw_travel[travelled_flag] = \"Y\")"},
+        {"name": "Trips with Cancelled Legs", "expression": "CALCULATE(DISTINCTCOUNT(vw_travel[trip_id]), vw_travel[travelled_flag] = \"N\")"},
+        {"name": "Total Tickets", "expression": "COUNTROWS(vw_travel)"},
+        {"name": "Completed Travel Tickets", "expression": "CALCULATE(COUNTROWS(vw_travel), vw_travel[travelled_flag] = \"Y\")"},
+        {"name": "Cancelled or Refunded Tickets", "expression": "CALCULATE(COUNTROWS(vw_travel), vw_travel[travelled_flag] = \"N\")"},
+        {"name": "Trips by Month", "expression": "DISTINCTCOUNT(vw_travel[trip_id])"},
+        {"name": "Trips by Business Group", "expression": "DISTINCTCOUNT(vw_travel[trip_id])"},
+        {"name": "Trips by Travel Summary", "expression": "DISTINCTCOUNT(vw_travel[trip_id])"},
+        {"name": "Spend by Business Group", "expression": "SUM(vw_travel[amount_inr])"},
+        {"name": "Avg Spend per Trip", "expression": "DIVIDE([Total Completed Spend INR], [Trips with Travelled Legs], 0)"},
+        {"name": "Policy Compliance Rate", "expression": "DIVIDE(CALCULATE(COUNTROWS(vw_travel), vw_travel[policy_compliance_status] = \"COMPLIANT\"), COUNTROWS(vw_travel), 0)"},
+        {"name": "Policy Exceptions Count", "expression": "CALCULATE(COUNTROWS(vw_travel), vw_travel[policy_compliance_status] <> \"COMPLIANT\")"}
+    ]
+
     model_schema = {
         "name": "Corporate_Travel_Analytics",
-        "compatibilityLevel": 1550,
+        "compatibilityLevel": 1606,
         "model": {
             "culture": "en-US",
+            "defaultPowerBIDataSourceVersion": "powerBI_V3",
+            "sourceQueryCulture": "en-IN",
+            "dataAccessOptions": {
+                "legacyRedirects": True,
+                "returnErrorValuesAsNull": True
+            },
             "dataSources": [],
             "tables": [
                 {
                     "name": "vw_travel",
-                    "columns": [
-                        {"name": "ticket_id", "dataType": "string", "sourceColumn": "ticket_id"},
-                        {"name": "trip_id", "dataType": "string", "sourceColumn": "trip_id"},
-                        {"name": "employee_id", "dataType": "string", "sourceColumn": "employee_id"},
-                        {"name": "employee_name", "dataType": "string", "sourceColumn": "employee_name"},
-                        {"name": "business_unit", "dataType": "string", "sourceColumn": "business_unit"},
-                        {"name": "business_group", "dataType": "string", "sourceColumn": "business_group"},
-                        {"name": "department", "dataType": "string", "sourceColumn": "department"},
-                        {"name": "issue_date", "dataType": "string", "sourceColumn": "issue_date"},
-                        {"name": "travel_date", "dataType": "string", "sourceColumn": "travel_date"},
-                        {"name": "return_date", "dataType": "string", "sourceColumn": "return_date"},
-                        {"name": "origin_city", "dataType": "string", "sourceColumn": "origin_city"},
-                        {"name": "dest_city", "dataType": "string", "sourceColumn": "dest_city"},
-                        {"name": "ticket_status", "dataType": "string", "sourceColumn": "ticket_status"},
-                        {"name": "amount_original", "dataType": "double", "sourceColumn": "amount_original"},
-                        {"name": "currency", "dataType": "string", "sourceColumn": "currency"},
-                        {"name": "fx_rate", "dataType": "double", "sourceColumn": "fx_rate"},
-                        {"name": "amount_inr", "dataType": "double", "sourceColumn": "amount_inr"},
-                        {"name": "booking_channel", "dataType": "string", "sourceColumn": "booking_channel"},
-                        {"name": "cabin_class", "dataType": "string", "sourceColumn": "cabin_class"},
-                        {"name": "travelled_flag", "dataType": "string", "sourceColumn": "travelled_flag"},
-                        {"name": "trip_classification", "dataType": "string", "sourceColumn": "trip_classification"},
-                        {"name": "travel_summary", "dataType": "string", "sourceColumn": "travel_summary"},
-                        {"name": "policy_compliance_status", "dataType": "string", "sourceColumn": "policy_compliance_status"},
-                        {"name": "quarterly_allowance_inr", "dataType": "double", "sourceColumn": "quarterly_allowance_inr"}
-                    ],
+                    "columns": columns_def,
                     "partitions": [
                         {
                             "name": "vw_travel",
@@ -141,12 +168,7 @@ def build_powerbi_pbit():
                             }
                         }
                     ],
-                    "measures": [
-                        {"name": "Total Flown Spend", "expression": "CALCULATE(SUM(vw_travel[amount_inr]), vw_travel[travelled_flag] = \"Y\")"},
-                        {"name": "Total Flown Bookings", "expression": "CALCULATE(COUNTROWS(vw_travel), vw_travel[travelled_flag] = \"Y\")"},
-                        {"name": "Total Trips", "expression": "DISTINCTCOUNT(vw_travel[trip_id])"},
-                        {"name": "Total Allocated Budget", "expression": "SUM(vw_travel[quarterly_allowance_inr])"}
-                    ]
+                    "measures": measures_def
                 }
             ]
         }
@@ -166,7 +188,6 @@ def build_powerbi_pbit():
         zout.writestr("Report/Layout", layout_data)
         zout.writestr("Report/StaticResources/SharedResources/BaseThemes/Fluent2-CY26SU08.json", static_theme)
 
-    # Also copy to root and Downloads
     root_pbit = os.path.join(base_dir, "..", "Corporate_Travel_Analytics.pbit")
     shutil.copy2(out_pbit, root_pbit)
 
