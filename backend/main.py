@@ -984,6 +984,11 @@ def upload_employee_csv(file: UploadFile = File(...), current_user: User = Depen
 
     session.commit()
     session.close()
+
+    try:
+        generate_pbit_template()
+    except Exception as e:
+        logger.warning(f"Background PBIT sync notice: {e}")
     
     return {
         "status": "SUCCESS",
@@ -1131,6 +1136,12 @@ def create_employee(req: CreateEmployeeRequest, current_user: User = Depends(req
     session.add(emp)
     session.commit()
     session.close()
+
+    try:
+        generate_pbit_template()
+    except Exception as e:
+        logger.warning(f"Background PBIT sync notice: {e}")
+
     return {"status": "SUCCESS", "employee_id": emp_id, "message": "Employee created successfully."}
 
 @app.delete("/api/employees/{employee_id}")
@@ -1207,6 +1218,11 @@ def create_ticket(req: CreateTicketRequest, current_user: User = Depends(get_cur
     session.add(fact_obj)
     session.commit()
     session.close()
+
+    try:
+        generate_pbit_template()
+    except Exception as e:
+        logger.warning(f"Background PBIT sync notice: {e}")
     
     return {
         "status": "SUCCESS",
@@ -1545,20 +1561,22 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
 @app.get("/api/powerbi/pbit")
 @app.get("/api/powerbi/download")
 def download_pbit(current_user: User = Depends(get_current_user)):
-    pbit_candidates = [
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbit")),
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbit")),
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Corporate_Travel_Analytics.pbit")),
-        "/app/powerbi/Corporate_Travel_Analytics.pbit"
-    ]
-    pbit_path = None
-    for p in pbit_candidates:
-        if os.path.exists(p) and os.path.getsize(p) > 0:
-            pbit_path = p
-            break
-            
-    if not pbit_path:
+    try:
         pbit_path = generate_pbit_template()
+    except Exception as e:
+        pbit_candidates = [
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbit")),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbit")),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Corporate_Travel_Analytics.pbit")),
+            "/app/powerbi/Corporate_Travel_Analytics.pbit"
+        ]
+        pbit_path = None
+        for p in pbit_candidates:
+            if os.path.exists(p) and os.path.getsize(p) > 0:
+                pbit_path = p
+                break
+        if not pbit_path:
+            raise HTTPException(status_code=500, detail=f"Error generating Power BI template: {e}")
         
     return FileResponse(
         pbit_path,
@@ -1572,7 +1590,6 @@ def download_pbix(current_user: User = Depends(get_current_user)):
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbix")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbix")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Corporate_Travel_Analytics.pbix")),
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "Corporate_Travel_Analytics.pbix")),
         "/app/powerbi/Corporate_Travel_Analytics.pbix"
     ]
     pbix_path = None

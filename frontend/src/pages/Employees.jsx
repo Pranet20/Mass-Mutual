@@ -130,7 +130,7 @@ export const Employees = () => {
           className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm flex items-center gap-2 cursor-pointer"
         >
           <UserPlus className="w-4 h-4" />
-          <span>Add Employee / Import CSV</span>
+          <span>Import CSV</span>
         </button>
       </div>
 
@@ -342,8 +342,8 @@ export const Employees = () => {
           <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-lg w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-blue-600" />
-                <span>Add Corporate Employee / Import CSV</span>
+                <FileSpreadsheet className="w-5 h-5 text-blue-600" />
+                <span>Import CSV / Employee Records</span>
               </h3>
               <button
                 type="button"

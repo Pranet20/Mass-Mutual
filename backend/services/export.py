@@ -1738,36 +1738,25 @@ def generate_csuite_briefing_html() -> str:
 
 def generate_pbit_template() -> str:
     """
-    Generates a Power BI template package (.pbit) referencing the governed SQL View vw_travel.
+    Generates a verified Power BI template package (.pbit) embedding live data from vw_travel.
     """
-    output_path = os.path.join(os.path.dirname(__file__), "..", "data", "Travel_Analytics_Dashboard.pbit")
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    
-    schema = {
-        "name": "TravelAnalyticsDataModel",
-        "description": "Governed Airline Data Pipeline Model connected to vw_travel view",
-        "version": "2.1.0",
-        "entities": [
-            {
-                "name": "vw_travel",
-                "source": "SQL View vw_travel",
-                "columns": [
-                    "ticket_id", "trip_id", "batch_id", "employee_id", "employee_name",
-                    "business_unit", "department", "issue_date", "travel_date", "return_date",
-                    "origin_city", "origin_country", "dest_city", "dest_country",
-                    "amount_inr", "booking_channel", "cabin_class", "travelled_flag",
-                    "trip_classification", "travel_summary", "policy_compliance_status"
-                ]
-            }
+    try:
+        import sys
+        powerbi_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "powerbi"))
+        if powerbi_dir not in sys.path:
+            sys.path.insert(0, powerbi_dir)
+        import build_pbit
+        return build_pbit.build_powerbi_pbit()
+    except Exception as e:
+        pbit_candidates = [
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "powerbi", "Corporate_Travel_Analytics.pbit")),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "Corporate_Travel_Analytics.pbit")),
+            "/app/powerbi/Corporate_Travel_Analytics.pbit"
         ]
-    }
-    
-    with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("DataModelSchema", json.dumps(schema, indent=2))
-        z.writestr("Version", "1.13")
-        z.writestr("README.txt", "Connect this template directly to PostgreSQL/SQLite view: vw_travel")
-        
-    return output_path
+        for p in pbit_candidates:
+            if os.path.exists(p) and os.path.getsize(p) > 0:
+                return p
+        raise e
 
 
 def generate_executive_audit_package_pdf_bytes() -> bytes:
