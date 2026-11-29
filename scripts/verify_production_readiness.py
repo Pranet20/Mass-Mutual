@@ -276,16 +276,28 @@ def run_all_checks():
         with zipfile.ZipFile(pbix_path, 'r') as z:
             namelist = z.namelist()
             assert "Report/Layout" in namelist, "PBIX missing Report/Layout stream"
-            assert "Report/definition/pages/pages.json" in namelist, "Report/definition/pages/pages.json missing"
-            pages_data = json.loads(z.read("Report/definition/pages/pages.json").decode("utf-8"))
-            page_order = pages_data.get("pageOrder", [])
-            assert len(page_order) == 5, f"Expected 5 pages, got {len(page_order)}"
+            layout = json.loads(z.read("Report/Layout").decode("utf-16-le"))
+            sec_dict = {s['name']: s for s in layout.get('sections', [])}
+            assert len(sec_dict) == 5, f"Expected 5 pages, got {len(sec_dict)}"
+
+            def get_v_names(sec):
+                res = {}
+                for vc in sec.get('visualContainers', []):
+                    cfg = json.loads(vc.get('config', '{}'))
+                    v_name = cfg.get('name')
+                    v_type = cfg.get('singleVisual', {}).get('visualType')
+                    if v_name:
+                        res[v_name] = v_type
+                return res
 
             # Verify the 3 Non-Negotiable PS-04 Visuals
-            assert "Report/definition/pages/6c3859e92bb7e22182f0/visuals/chartTripsByMonth/visual.json" in namelist, "PBIX Page 1 missing chartTripsByMonth visual"
-            assert "Report/definition/pages/page_travel_analytics/visuals/chartTripsByTravelSummary/visual.json" in namelist, "PBIX Page 2 missing chartTripsByTravelSummary visual"
-            assert "Report/definition/pages/page_business_groups/visuals/chartTripsByBusinessGroup/visual.json" in namelist, "PBIX Page 3 missing chartTripsByBusinessGroup visual"
-            assert "Report/definition/pages/page_business_groups/visuals/slicerBusinessGroup/visual.json" in namelist, "PBIX Page 3 missing slicerBusinessGroup visual"
+            v_p1 = get_v_names(sec_dict['6c3859e92bb7e22182f0'])
+            assert "chartTripsByMonth" in v_p1, "PBIX Page 1 missing chartTripsByMonth visual"
+            v_p2 = get_v_names(sec_dict['page_travel_analytics'])
+            assert "chartTripsByTravelSummary" in v_p2, "PBIX Page 2 missing chartTripsByTravelSummary visual"
+            v_p3 = get_v_names(sec_dict['page_business_groups'])
+            assert "chartTripsByBusinessGroup" in v_p3, "PBIX Page 3 missing chartTripsByBusinessGroup visual"
+            assert "slicerBusinessGroup" in v_p3, "PBIX Page 3 missing slicerBusinessGroup visual"
 
         record_check(18, "Power BI PBIP & PBIX Dual-Asset Integrity", True, "Validated PBIP project, SemanticModel BIM/TMDL, PBIX Report/Layout stream, and 3 non-negotiable PS-04 visuals.")
     except Exception as e:

@@ -292,14 +292,24 @@ def test_30_powerbi_5page_pbix_integrity():
     pbix_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "powerbi", "Corporate_Travel_Analytics.pbix"))
     assert os.path.exists(pbix_path)
     with zipfile.ZipFile(pbix_path, "r") as zf:
-        pages_raw = zf.read("Report/definition/pages/pages.json").decode("utf-8")
-        pages_data = json.loads(pages_raw)
-        assert len(pages_data.get("pageOrder", [])) == 5
-        assert "6c3859e92bb7e22182f0" in pages_data["pageOrder"]
-        assert "page_travel_analytics" in pages_data["pageOrder"]
-        assert "page_business_groups" in pages_data["pageOrder"]
-        assert "page_data_governance" in pages_data["pageOrder"]
-        assert "page_fx_financial_audit" in pages_data["pageOrder"]
+        if "Report/Layout" in zf.namelist():
+            layout = json.loads(zf.read("Report/Layout").decode("utf-16-le"))
+            sections = [s["name"] for s in layout.get("sections", [])]
+            assert len(sections) == 5
+            assert "6c3859e92bb7e22182f0" in sections
+            assert "page_travel_analytics" in sections
+            assert "page_business_groups" in sections
+            assert "page_data_governance" in sections
+            assert "page_fx_financial_audit" in sections
+        else:
+            pages_raw = zf.read("Report/definition/pages/pages.json").decode("utf-8")
+            pages_data = json.loads(pages_raw)
+            assert len(pages_data.get("pageOrder", [])) == 5
+            assert "6c3859e92bb7e22182f0" in pages_data["pageOrder"]
+            assert "page_travel_analytics" in pages_data["pageOrder"]
+            assert "page_business_groups" in pages_data["pageOrder"]
+            assert "page_data_governance" in pages_data["pageOrder"]
+            assert "page_fx_financial_audit" in pages_data["pageOrder"]
 
 
 def test_31_security_headers_and_request_tracing():
@@ -532,34 +542,65 @@ def test_42_pbix_package_and_pbir_visual_structure():
         names = z.namelist()
         
         # 1. Report structure & 5 pages
-        assert "Report/definition/pages/pages.json" in names
-        pages_meta = json.loads(z.read("Report/definition/pages/pages.json").decode("utf-8"))
-        assert len(pages_meta.get("pageOrder", [])) == 5
+        if "Report/Layout" in names:
+            layout = json.loads(z.read("Report/Layout").decode("utf-16-le"))
+            sec_dict = {s['name']: s for s in layout.get('sections', [])}
+            assert len(sec_dict) == 5
 
-        # 2. Non-Negotiable Visual A: Trips by Month on Page 1
-        p1_trips_month = "Report/definition/pages/6c3859e92bb7e22182f0/visuals/chartTripsByMonth/visual.json"
-        assert p1_trips_month in names, "chartTripsByMonth visual missing in PBIX Page 1"
-        v1 = json.loads(z.read(p1_trips_month).decode("utf-8"))
-        assert v1["visual"]["visualType"] == "clusteredColumnChart"
-        assert v1["name"] == "chartTripsByMonth"
+            def get_v_names(sec):
+                res = {}
+                for vc in sec.get('visualContainers', []):
+                    cfg = json.loads(vc.get('config', '{}'))
+                    v_name = cfg.get('name')
+                    v_type = cfg.get('singleVisual', {}).get('visualType')
+                    if v_name:
+                        res[v_name] = v_type
+                return res
 
-        # 3. Non-Negotiable Visual C: Trips by Travel Summary on Page 2
-        p2_trips_summary = "Report/definition/pages/page_travel_analytics/visuals/chartTripsByTravelSummary/visual.json"
-        assert p2_trips_summary in names, "chartTripsByTravelSummary visual missing in PBIX Page 2"
-        v2 = json.loads(z.read(p2_trips_summary).decode("utf-8"))
-        assert v2["visual"]["visualType"] == "clusteredColumnChart"
-        assert v2["name"] == "chartTripsByTravelSummary"
+            # Non-Negotiable Visual A: Trips by Month on Page 1
+            v_p1 = get_v_names(sec_dict['6c3859e92bb7e22182f0'])
+            assert "chartTripsByMonth" in v_p1, "chartTripsByMonth visual missing in PBIX Page 1"
+            assert v_p1["chartTripsByMonth"] == "clusteredColumnChart"
 
-        # 4. Non-Negotiable Visual B: Trips by Business Group on Page 3
-        p3_trips_bg = "Report/definition/pages/page_business_groups/visuals/chartTripsByBusinessGroup/visual.json"
-        assert p3_trips_bg in names, "chartTripsByBusinessGroup visual missing in PBIX Page 3"
-        v3 = json.loads(z.read(p3_trips_bg).decode("utf-8"))
-        assert v3["visual"]["visualType"] == "clusteredColumnChart"
-        assert v3["name"] == "chartTripsByBusinessGroup"
+            # Non-Negotiable Visual C: Trips by Travel Summary on Page 2
+            v_p2 = get_v_names(sec_dict['page_travel_analytics'])
+            assert "chartTripsByTravelSummary" in v_p2, "chartTripsByTravelSummary visual missing in PBIX Page 2"
+            assert v_p2["chartTripsByTravelSummary"] == "clusteredColumnChart"
 
-        # 5. Slicers: Business Group slicer on Page 3
-        p3_slicer_bg = "Report/definition/pages/page_business_groups/visuals/slicerBusinessGroup/visual.json"
-        assert p3_slicer_bg in names, "slicerBusinessGroup visual missing in PBIX Page 3"
+            # Non-Negotiable Visual B: Trips by Business Group on Page 3
+            v_p3 = get_v_names(sec_dict['page_business_groups'])
+            assert "chartTripsByBusinessGroup" in v_p3, "chartTripsByBusinessGroup visual missing in PBIX Page 3"
+            assert v_p3["chartTripsByBusinessGroup"] == "clusteredColumnChart"
+            assert "slicerBusinessGroup" in v_p3, "slicerBusinessGroup visual missing in PBIX Page 3"
+        else:
+            assert "Report/definition/pages/pages.json" in names
+            pages_meta = json.loads(z.read("Report/definition/pages/pages.json").decode("utf-8"))
+            assert len(pages_meta.get("pageOrder", [])) == 5
+
+            # 2. Non-Negotiable Visual A: Trips by Month on Page 1
+            p1_trips_month = "Report/definition/pages/6c3859e92bb7e22182f0/visuals/chartTripsByMonth/visual.json"
+            assert p1_trips_month in names, "chartTripsByMonth visual missing in PBIX Page 1"
+            v1 = json.loads(z.read(p1_trips_month).decode("utf-8"))
+            assert v1["visual"]["visualType"] == "clusteredColumnChart"
+            assert v1["name"] == "chartTripsByMonth"
+
+            # 3. Non-Negotiable Visual C: Trips by Travel Summary on Page 2
+            p2_trips_summary = "Report/definition/pages/page_travel_analytics/visuals/chartTripsByTravelSummary/visual.json"
+            assert p2_trips_summary in names, "chartTripsByTravelSummary visual missing in PBIX Page 2"
+            v2 = json.loads(z.read(p2_trips_summary).decode("utf-8"))
+            assert v2["visual"]["visualType"] == "clusteredColumnChart"
+            assert v2["name"] == "chartTripsByTravelSummary"
+
+            # 4. Non-Negotiable Visual B: Trips by Business Group on Page 3
+            p3_trips_bg = "Report/definition/pages/page_business_groups/visuals/chartTripsByBusinessGroup/visual.json"
+            assert p3_trips_bg in names, "chartTripsByBusinessGroup visual missing in PBIX Page 3"
+            v3 = json.loads(z.read(p3_trips_bg).decode("utf-8"))
+            assert v3["visual"]["visualType"] == "clusteredColumnChart"
+            assert v3["name"] == "chartTripsByBusinessGroup"
+
+            # 5. Slicers: Business Group slicer on Page 3
+            p3_slicer_bg = "Report/definition/pages/page_business_groups/visuals/slicerBusinessGroup/visual.json"
+            assert p3_slicer_bg in names, "slicerBusinessGroup visual missing in PBIX Page 3"
 
 
 def test_43_powerbi_dax_and_data_model_artifacts():
