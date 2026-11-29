@@ -338,36 +338,16 @@ def generate_all_data():
     cabins = ["Economy", "Business", "Premium Economy"]
     statuses = ["ISSUED", "ISSUED", "ISSUED", "CANCELLED", "REFUNDED"]
 
-    # Generate additional tickets from TCK-8019 to TCK-8250 (Deterministic seed 42 to prevent money metrics from changing)
-    random.seed(42)
-    for seq in range(8019, 8251):
-        tck_id = f"TCK-{seq}"
-        trp_id = f"TRP-{(seq % 120) + 120}"
-        emp_id = f"EMP-{(seq % 95) + 1001}" # assign to active employees 1-95 (unallocated 96-100 kept for claims/null audit)
-        
-        month = (seq % 12) + 1
-        day = (seq % 20) + 1
-        iss_date = f"2026-{month:02d}-{day:02d}"
-        trv_date = f"2026-{month:02d}-{day+3:02d}"
-        ret_date = f"2026-{month:02d}-{day+8:02d}"
-        
-        dest = random.choice(destinations)
-        status = random.choice(statuses)
-        channel = random.choice(channels)
-        cabin = random.choice(cabins)
-        orig_city = "Bengaluru" if (seq % 3 == 0) else ("Mumbai" if (seq % 3 == 1) else "Hyderabad")
-        
-        records.append([
-            tck_id, trp_id, emp_id, iss_date, trv_date, ret_date,
-            orig_city, "India", dest[0], dest[1], status,
-            dest[3], dest[4], channel, cabin
-        ])
-
-    with open(raw_tickets_csv, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(headers)
-        for r in records:
-            writer.writerow(r)
+    # Authoritative dataset preservation:
+    # If travel_raw_tickets.csv already contains the authoritative employee & trip records, preserve them.
+    if not (os.path.exists(raw_tickets_csv) and os.path.getsize(raw_tickets_csv) > 1000):
+        with open(raw_tickets_csv, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(headers)
+            for r in records:
+                writer.writerow(r)
+    else:
+        print(f"Preserving existing authoritative tickets in {raw_tickets_csv}")
 
     # 6. Seed Manual Overrides & Synced Audit Trail
     existing_override = session.query(ManualOverride).filter_by(ticket_id="TCK-8012").first()
