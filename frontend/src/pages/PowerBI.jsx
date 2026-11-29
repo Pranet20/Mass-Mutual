@@ -3,7 +3,7 @@ import axios from 'axios';
 import { 
   Download, BarChart3, Database, FileText, CheckCircle2, Sparkles, 
   ChevronRight, ExternalLink, ShieldCheck, 
-  Code, Layers, Info, Check, AlertTriangle, FileSpreadsheet
+  Code, Layers, Info, Check, AlertTriangle, FileSpreadsheet, FolderArchive
 } from 'lucide-react';
 import { PowerBIReportEmbed } from '../components/PowerBIReportEmbed';
 
@@ -30,10 +30,24 @@ export const PowerBI = () => {
     fetchAnalytics();
   }, []);
 
-  const handleDownloadPBI = () => {
+  const handleDownloadPBIX = () => {
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    setRefreshToast('Downloading Corporate Travel Analytics Power BI Report...');
-    window.location.href = `/api/powerbi/download?token=${encodeURIComponent(token)}`;
+    setRefreshToast('Downloading Corporate Travel Analytics All-in-One Report (.pbix)...');
+    window.location.href = `/api/powerbi/pbix?token=${encodeURIComponent(token)}`;
+    setTimeout(() => setRefreshToast(''), 4000);
+  };
+
+  const handleDownloadPBIT = () => {
+    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+    setRefreshToast('Downloading Corporate Travel Analytics Template (.pbit)...');
+    window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
+    setTimeout(() => setRefreshToast(''), 4000);
+  };
+
+  const handleDownloadPBIP = () => {
+    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+    setRefreshToast('Downloading Microsoft Fabric Project package (.pbip)...');
+    window.location.href = `/api/powerbi/pbip?token=${encodeURIComponent(token)}`;
     setTimeout(() => setRefreshToast(''), 4000);
   };
 
@@ -179,15 +193,35 @@ export const PowerBI = () => {
         </div>
 
         {/* Primary Action Buttons */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={handleDownloadPBI}
+            onClick={handleDownloadPBIX}
             className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-            title="Download verified Corporate_Travel_Analytics report for Power BI Desktop"
+            title="Download All-in-One Report (.pbix) with real data & visuals pre-loaded"
           >
             <Download className="w-4 h-4 text-slate-950" />
-            <span>Download Power BI Report</span>
+            <span>Download .PBIX Report</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPBIT}
+            className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 border border-slate-700 cursor-pointer active:scale-95"
+            title="Download Power BI Template (.pbit) with self-contained schema"
+          >
+            <Download className="w-3.5 h-3.5 text-amber-400" />
+            <span>Template (.PBIT)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPBIP}
+            className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 border border-slate-700 cursor-pointer active:scale-95"
+            title="Download Microsoft Fabric Open Project package (.pbip) for Git version control"
+          >
+            <FolderArchive className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Project (.PBIP)</span>
           </button>
 
           <button
