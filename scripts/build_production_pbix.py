@@ -1,61 +1,64 @@
-import subprocess
-import zipfile
-import io
-import json
 import os
 import shutil
+import zipfile
+import subprocess
+import io
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     root_dir = os.path.abspath(os.path.join(base_dir, ".."))
+    powerbi_dir = os.path.join(root_dir, "powerbi")
     
-    # 1. Retrieve the proven, clean 7eb2a52 layout from git
-    data_7eb = subprocess.check_output(['git', 'show', '7eb2a52:powerbi/Corporate_Travel_Analytics.pbix'])
-    zin_7eb = zipfile.ZipFile(io.BytesIO(data_7eb))
-    layout_bytes = zin_7eb.read('Report/Layout')
+    pbix_path = os.path.join(powerbi_dir, "Corporate_Travel_Analytics.pbix")
+    abf_path = os.path.join(powerbi_dir, "Corporate_Travel_Analytics.SemanticModel", ".pbi", "cache.abf")
     
-    # 2. Executive Color Palette for Fluent2 theme
-    theme_raw = zin_7eb.read('Report/StaticResources/SharedResources/BaseThemes/Fluent2-CY26SU08.json')
-    theme_json = json.loads(theme_raw.decode('utf-8'))
-    exec_colors = ["#059669", "#2563EB", "#D97706", "#7C3AED", "#0D9488", "#4F46E5", "#0284C7", "#E11D48", "#1E3A8A", "#10B981"]
-    theme_json["dataColors"] = exec_colors + [c for c in theme_json.get("dataColors", []) if c not in exec_colors]
-    theme_bytes = json.dumps(theme_json, separators=(',', ':')).encode('utf-8')
+    # 1. Retrieve the complete, fully-bound 5-page layout package from 0144653
+    data_014 = subprocess.check_output(['git', 'show', '0144653:powerbi/Corporate_Travel_Analytics.pbix'])
+    z_014 = zipfile.ZipFile(io.BytesIO(data_014))
     
-    # 3. Build pristine Corporate_Travel_Analytics.pbix
-    dest_pbix = os.path.join(root_dir, "powerbi", "Corporate_Travel_Analytics.pbix")
-    temp_pbix = dest_pbix + ".tmp"
-    
+    with open(abf_path, "rb") as f:
+        abf_data = f.read()
+        
+    # 2. Build production Corporate_Travel_Analytics.pbix
+    temp_pbix = pbix_path + ".tmp"
     with zipfile.ZipFile(temp_pbix, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-        for item in zin_7eb.infolist():
-            if item.filename == "Report/Layout":
-                zout.writestr(item.filename, layout_bytes)
-            elif item.filename == "Report/StaticResources/SharedResources/BaseThemes/Fluent2-CY26SU08.json":
-                zout.writestr(item.filename, theme_bytes)
+        for item in z_014.infolist():
+            # Inject full VertiPaq data model
+            if item.filename == "DataModel":
+                zout.writestr("DataModel", abf_data)
+            # Strip DPAPI machine-locked SecurityBindings
+            elif item.filename == "SecurityBindings":
+                continue
+            # Clean Content_Types
+            elif item.filename == "[Content_Types].xml":
+                xml = z_014.read(item.filename).decode("utf-8")
+                xml = xml.replace('<Override PartName="/SecurityBindings" ContentType="" />', '')
+                zout.writestr(item.filename, xml.encode("utf-8"))
             else:
-                zout.writestr(item, zin_7eb.read(item.filename))
+                zout.writestr(item.filename, z_014.read(item.filename))
                 
-    shutil.move(temp_pbix, dest_pbix)
+    shutil.move(temp_pbix, pbix_path)
     root_pbix = os.path.join(root_dir, "Corporate_Travel_Analytics.pbix")
-    shutil.copy2(dest_pbix, root_pbix)
+    shutil.copy2(pbix_path, root_pbix)
     
-    # 4. Build Corporate_Travel_Analytics.pbit (Template)
-    src_pbit = os.path.join(root_dir, "powerbi", "Corporate_Travel_Analytics.pbit")
-    temp_pbit = src_pbit + ".tmp"
+    # 3. Build matching Corporate_Travel_Analytics.pbit
+    src_pbit = os.path.join(powerbi_dir, "Corporate_Travel_Analytics.pbit")
     if os.path.exists(src_pbit):
+        temp_pbit = src_pbit + ".tmp"
         with zipfile.ZipFile(src_pbit, "r") as zin:
             with zipfile.ZipFile(temp_pbit, "w", compression=zipfile.ZIP_DEFLATED) as zout:
                 for item in zin.infolist():
                     if item.filename == "Report/Layout":
-                        zout.writestr(item.filename, layout_bytes)
-                    elif item.filename == "Report/StaticResources/SharedResources/BaseThemes/Fluent2-CY26SU08.json":
-                        zout.writestr(item.filename, theme_bytes)
+                        zout.writestr(item.filename, z_014.read("Report/Layout"))
+                    elif item.filename == "SecurityBindings":
+                        continue
                     else:
                         zout.writestr(item, zin.read(item.filename))
         shutil.move(temp_pbit, src_pbit)
         root_pbit = os.path.join(root_dir, "Corporate_Travel_Analytics.pbit")
         shutil.copy2(src_pbit, root_pbit)
         
-    print(f"SUCCESS: Assembled production-grade PBIX: {dest_pbix} ({os.path.getsize(dest_pbix)} bytes)")
+    print(f"SUCCESS: Assembled production-grade PBIX: {pbix_path} ({os.path.getsize(pbix_path)} bytes)")
 
 if __name__ == "__main__":
     main()
