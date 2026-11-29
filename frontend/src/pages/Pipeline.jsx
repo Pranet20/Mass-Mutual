@@ -18,25 +18,27 @@ export const Pipeline = () => {
 
   // Manager & Employee Linked Exemption Form State
   const [overrideTckId, setOverrideTckId] = useState('TCK-8012');
-  const [overrideEmpId, setOverrideEmpId] = useState('EMP-1002');
+  const [overrideEmpId, setOverrideEmpId] = useState('EMP-1009');
   const [overrideFlag, setOverrideFlag] = useState('Y');
   const [overrideClass, setOverrideClass] = useState('Cross-Border');
   const [overrideReason, setOverrideReason] = useState('Manager approved Business Class upgrade for international tech symposium');
   const [overrideMsg, setOverrideMsg] = useState('');
-  const [exemptionsList, setExemptionsList] = useState([
-    { ticket_id: 'TCK-8012', employee_id: 'EMP-1002', employee_name: 'Priya Nair', reason: 'Manager approved Business Class upgrade for international tech symposium', status: 'APPROVED & PUBLISHED TO VW_TRAVEL', date: '2026-08-31 23:25' }
-  ]);
+  const [overrideError, setOverrideError] = useState('');
+  const [applyingOverride, setApplyingOverride] = useState(false);
+  const [exemptionsList, setExemptionsList] = useState([]);
 
   const fetchPipelineData = () => {
     setLoading(true);
     setFetchError(null);
     Promise.all([
       axios.get('/api/pipeline/audit'),
-      axios.get('/api/pipeline/quarantine')
+      axios.get('/api/pipeline/quarantine'),
+      axios.get('/api/pipeline/overrides').catch(() => ({ data: [] }))
     ])
-      .then(([auditRes, quarRes]) => {
+      .then(([auditRes, quarRes, ovRes]) => {
         setAuditLogs(auditRes.data || []);
         setQuarantineRecords(quarRes.data || []);
+        setExemptionsList(ovRes.data || []);
         setLoading(false);
       })
       .catch((err) => {
@@ -78,29 +80,27 @@ export const Pipeline = () => {
 
   const handleApplyOverride = (e) => {
     e.preventDefault();
+    setApplyingOverride(true);
+    setOverrideMsg('');
+    setOverrideError('');
     axios.post('/api/pipeline/override', {
-      ticket_id: overrideTckId,
+      ticket_id: overrideTckId.trim(),
+      employee_id: overrideEmpId.trim(),
       override_travelled_flag: overrideFlag,
       override_classification: overrideClass,
       override_summary: `${overrideClass} (Manager Policy Exemption)`,
       override_reason: overrideReason
     })
     .then(res => {
-      setOverrideMsg(`Exemption linked successfully! Ticket ${overrideTckId} for Employee ${overrideEmpId} updated live in Manager Desk & vw_travel.`);
-      setExemptionsList(prev => [
-        {
-          ticket_id: overrideTckId,
-          employee_id: overrideEmpId,
-          employee_name: 'Linked Corporate Employee',
-          reason: overrideReason,
-          status: 'APPROVED & PUBLISHED TO VW_TRAVEL',
-          date: new Date().toISOString().slice(0, 16).replace('T', ' ')
-        },
-        ...prev
-      ]);
+      setApplyingOverride(false);
+      setOverrideMsg(res.data?.message || `Exemption linked successfully! Ticket ${overrideTckId} for Employee ${overrideEmpId} updated live in Employee Portal & vw_travel.`);
       fetchPipelineData();
     })
-    .catch(() => {});
+    .catch((err) => {
+      setApplyingOverride(false);
+      const detail = err?.response?.data?.detail;
+      setOverrideError(typeof detail === 'string' ? detail : 'Failed to link exemption. Verify Target Ticket ID and Linked Employee ID.');
+    });
   };
 
   const triggerDatasetRun = (datasetName = selectedDataset, isReset = resetFact) => {
@@ -221,8 +221,15 @@ export const Pipeline = () => {
 
           {overrideMsg && (
             <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-200 text-xs font-semibold flex items-center gap-2 border border-purple-200 dark:border-purple-800">
-              <CheckCircle2 className="w-4 h-4 text-purple-600" />
+              <CheckCircle2 className="w-4 h-4 text-purple-600 shrink-0" />
               <span>{overrideMsg}</span>
+            </div>
+          )}
+
+          {overrideError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2 border border-rose-200 dark:border-rose-800">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{overrideError}</span>
             </div>
           )}
 
@@ -291,10 +298,11 @@ export const Pipeline = () => {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
+              disabled={applyingOverride}
+              className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-semibold text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
             >
               <Save className="w-4 h-4" />
-              <span>Link Exemption & Publish to Employee Portal</span>
+              <span>{applyingOverride ? 'Linking & Publishing...' : 'Link Exemption & Publish to Employee Portal'}</span>
             </button>
           </form>
         </div>

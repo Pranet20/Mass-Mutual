@@ -191,13 +191,6 @@ def build_powerbi_pbit():
     root_pbit = os.path.join(base_dir, "..", "Corporate_Travel_Analytics.pbit")
     shutil.copy2(out_pbit, root_pbit)
 
-    downloads_path = os.path.expanduser(r"~\Downloads\Corporate_Travel_Analytics.pbit")
-    try:
-        shutil.copy2(out_pbit, downloads_path)
-        print(f"Copied to {downloads_path}")
-    except Exception as e:
-        print(f"Downloads copy note: {e}")
-
     print(f"Successfully generated clean self-contained PBIT: {out_pbit}, size: {os.path.getsize(out_pbit)} bytes")
     return out_pbit
 

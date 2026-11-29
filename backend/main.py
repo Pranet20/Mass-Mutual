@@ -314,11 +314,12 @@ class ManagerApprovalAction(BaseModel):
 
 class OverrideRequest(BaseModel):
     ticket_id: str
+    employee_id: Optional[str] = None
     override_travelled_flag: str
     override_classification: str
     override_summary: str
     override_reason: str
-    created_by: str
+    created_by: Optional[str] = None
 
 class PowerBITestConnectionRequest(BaseModel):
     tenant_id: Optional[str] = None
@@ -1066,6 +1067,12 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
             f"accumulating ₹{total_spent:,.2f} INR in total travel expenditure."
         )
         
+        override_reasons = {}
+        ticket_ids = [t.ticket_id for t in tickets]
+        if ticket_ids:
+            for ov in session.query(ManualOverride).filter(ManualOverride.ticket_id.in_(ticket_ids)).all():
+                override_reasons[ov.ticket_id] = ov.override_reason
+
         ticket_details = [
             {
                 "ticket_id": t.ticket_id,
@@ -1081,6 +1088,8 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
                 "policy_compliance_status": t.policy_compliance_status,
                 "approval_status": t.approval_status or "APPROVED",
                 "rejection_reason": t.rejection_reason or "None",
+                "override_applied": bool(t.override_applied) or (t.ticket_id in override_reasons),
+                "override_reason": override_reasons.get(t.ticket_id, ""),
                 "amount_inr": t.amount_inr,
                 "booking_channel": t.booking_channel
             }
@@ -1391,51 +1400,119 @@ def upload_pipeline_csv(file: UploadFile = File(...), current_user: User = Depen
     result = run_end_to_end_pipeline(save_path)
     return result
 
+@app.get("/api/pipeline/overrides")
+def list_analyst_overrides(current_user: User = Depends(require_role(["manager", "admin"]))):
+    session = SessionLocal()
+    try:
+        overrides = session.query(ManualOverride).order_by(ManualOverride.approved_at.desc(), ManualOverride.created_at.desc()).all()
+        ticket_ids = [o.ticket_id for o in overrides]
+        tickets_map = {}
+        if ticket_ids:
+            for t in session.query(FactTravelTicket).filter(FactTravelTicket.ticket_id.in_(ticket_ids)).all():
+                tickets_map[t.ticket_id] = t
+        res = []
+        for o in overrides:
+            t = tickets_map.get(o.ticket_id)
+            ts = o.approved_at or o.created_at
+            res.append({
+                "ticket_id": o.ticket_id,
+                "employee_id": t.employee_id if t else "N/A",
+                "employee_name": t.employee_name if t else "Corporate Employee",
+                "override_travelled_flag": o.override_travelled_flag,
+                "override_classification": o.override_classification,
+                "reason": o.override_reason,
+                "status": "APPROVED & PUBLISHED TO VW_TRAVEL" if o.status == "APPROVED" else o.status,
+                "date": ts.strftime("%Y-%m-%d %H:%M") if ts else ""
+            })
+        return res
+    finally:
+        session.close()
+
 @app.post("/api/pipeline/override")
 def apply_analyst_override(req: OverrideRequest, current_user: User = Depends(require_role(["manager", "admin"]))):
     session = SessionLocal()
-    ov = session.query(ManualOverride).filter_by(ticket_id=req.ticket_id).first()
-    old_flag = ov.override_travelled_flag if ov else "N"
-    actor_email = current_user.email
-    
-    if ov:
-        ov.override_travelled_flag = req.override_travelled_flag
-        ov.override_classification = req.override_classification
-        ov.override_summary = req.override_summary
-        ov.override_reason = req.override_reason
-        ov.created_by = actor_email
-        ov.approved_by = actor_email
-        ov.approved_at = datetime.datetime.now(datetime.timezone.utc)
-        ov.status = "APPROVED"
-    else:
-        ov = ManualOverride(
-            ticket_id=req.ticket_id,
-            override_travelled_flag=req.override_travelled_flag,
-            override_classification=req.override_classification,
-            override_summary=req.override_summary,
+    try:
+        ticket_id = req.ticket_id.strip()
+        fact_ticket = session.query(FactTravelTicket).filter_by(ticket_id=ticket_id).first()
+        if not fact_ticket:
+            raise HTTPException(status_code=404, detail=f"Ticket '{ticket_id}' not found in travel records.")
+
+        linked_emp_id = fact_ticket.employee_id
+        linked_emp_name = fact_ticket.employee_name
+        if req.employee_id and req.employee_id.strip():
+            emp_id_clean = req.employee_id.strip()
+            emp = session.query(EmployeeMaster).filter_by(employee_id=emp_id_clean).order_by(EmployeeMaster.is_current.desc()).first()
+            if not emp:
+                raise HTTPException(status_code=404, detail=f"Employee '{emp_id_clean}' not found in employee directory.")
+            linked_emp_id = emp.employee_id
+            linked_emp_name = emp.employee_name
+            fact_ticket.employee_id = emp.employee_id
+            fact_ticket.employee_name = emp.employee_name
+
+        ov = session.query(ManualOverride).filter_by(ticket_id=ticket_id).first()
+        old_flag = fact_ticket.travelled_flag or (ov.override_travelled_flag if ov else "N")
+        actor_email = current_user.email
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+
+        # Update fact_travel_tickets immediately so vw_travel & Employee Portal reflect exemption
+        fact_ticket.travelled_flag = req.override_travelled_flag
+        fact_ticket.trip_classification = req.override_classification
+        fact_ticket.travel_summary = req.override_summary
+        fact_ticket.override_applied = 1
+        fact_ticket.policy_compliance_status = "COMPLIANT"
+        fact_ticket.policy_violation_reason = None
+        fact_ticket.approval_status = "APPROVED"
+        fact_ticket.updated_at = now_utc
+
+        if ov:
+            ov.override_travelled_flag = req.override_travelled_flag
+            ov.override_classification = req.override_classification
+            ov.override_summary = req.override_summary
+            ov.override_reason = req.override_reason
+            ov.created_by = actor_email
+            ov.approved_by = actor_email
+            ov.approved_at = now_utc
+            ov.status = "APPROVED"
+        else:
+            ov = ManualOverride(
+                ticket_id=ticket_id,
+                override_travelled_flag=req.override_travelled_flag,
+                override_classification=req.override_classification,
+                override_summary=req.override_summary,
+                override_reason=req.override_reason,
+                created_by=actor_email,
+                approved_by=actor_email,
+                approved_at=now_utc,
+                status="APPROVED"
+            )
+            session.add(ov)
+
+        # Audit Trail Logging (Strict Actor derivation from authenticated JWT)
+        audit_entry = ManualOverrideAudit(
+            ticket_id=ticket_id,
+            field_changed="travelled_flag",
+            old_value=old_flag,
+            new_value=req.override_travelled_flag,
             override_reason=req.override_reason,
-            created_by=actor_email,
-            approved_by=actor_email,
-            approved_at=datetime.datetime.now(datetime.timezone.utc),
-            status="APPROVED"
+            changed_by=actor_email
         )
-        session.add(ov)
-        
-    # Audit Trail Logging (Strict Actor derivation from authenticated JWT)
-    audit_entry = ManualOverrideAudit(
-        ticket_id=req.ticket_id,
-        field_changed="travelled_flag",
-        old_value=old_flag,
-        new_value=req.override_travelled_flag,
-        override_reason=req.override_reason,
-        changed_by=actor_email
-    )
-    session.add(audit_entry)
-    session.commit()
-    session.close()
-    
+        session.add(audit_entry)
+        session.commit()
+    finally:
+        session.close()
+
     result = run_end_to_end_pipeline()
-    return {"status": "SUCCESS", "message": f"Override applied to {req.ticket_id} by {actor_email} and logged to audit trail.", "pipeline_result": result}
+    return {
+        "status": "SUCCESS",
+        "ticket_id": ticket_id,
+        "employee_id": linked_emp_id,
+        "employee_name": linked_emp_name,
+        "reason": req.override_reason,
+        "override_status": "APPROVED & PUBLISHED TO VW_TRAVEL",
+        "date": now_utc.strftime("%Y-%m-%d %H:%M"),
+        "message": f"Exemption linked & published! Ticket {ticket_id} for {linked_emp_name} ({linked_emp_id}) updated live in vw_travel & Employee Portal.",
+        "pipeline_result": result
+    }
 
 @app.get("/api/forecasting")
 def forecasting_data(current_user: User = Depends(get_current_user)):

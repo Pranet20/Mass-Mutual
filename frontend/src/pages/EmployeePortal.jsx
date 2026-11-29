@@ -576,12 +576,22 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                           <td className="p-3 font-mono text-slate-600 dark:text-slate-300">{t.travel_date}</td>
                           <td className="p-3 text-slate-900 dark:text-white font-semibold">{t.origin} → {t.destination}</td>
                           <td className="p-3 text-center">
-                            <span className={`px-2.5 py-1 rounded text-[10px] font-bold ${
-                              t.approval_status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' :
-                              (t.approval_status === 'REJECTED' ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-amber-100 text-amber-800 border border-amber-200')
-                            }`}>
-                              {t.approval_status}
-                            </span>
+                            <div className="flex flex-col items-center gap-1">
+                              <span className={`px-2.5 py-1 rounded text-[10px] font-bold ${
+                                t.approval_status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' :
+                                (t.approval_status === 'REJECTED' ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-amber-100 text-amber-800 border border-amber-200')
+                              }`}>
+                                {t.approval_status}
+                              </span>
+                              {t.override_applied && (
+                                <span
+                                  title={t.override_reason || 'Manager Policy Exemption'}
+                                  className="px-2 py-0.5 rounded text-[9px] font-bold bg-purple-100 text-purple-800 border border-purple-200"
+                                >
+                                  POLICY EXEMPTION
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="p-3 text-slate-600 dark:text-slate-300">{t.classification}</td>
                           <td className="p-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹{(t.amount_inr ?? 0).toLocaleString('en-IN')}</td>
