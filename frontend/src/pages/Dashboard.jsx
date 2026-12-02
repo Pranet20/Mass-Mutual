@@ -511,16 +511,16 @@ export const Dashboard = ({ onNavigateToPowerBI }) => {
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
             <span className="px-3 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800">
-              Cab Allowance: ₹{(data?.kpis?.total_cab_allowance_inr ?? 0).toLocaleString('en-IN')}
+              Cab Allowance: ₹{(rawData?.kpis?.total_cab_allowance_inr ?? 0).toLocaleString('en-IN')}
             </span>
             <span className="px-3 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
-              Hotel Stay: ₹{(data?.kpis?.total_stay_allowance_inr ?? 0).toLocaleString('en-IN')}
+              Hotel Stay: ₹{(rawData?.kpis?.total_stay_allowance_inr ?? 0).toLocaleString('en-IN')}
             </span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {(data?.by_travel_mode || []).map((m, idx) => (
+          {(rawData?.by_travel_mode || []).map((m, idx) => (
             <div key={idx} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-600 flex items-center justify-between">
               <div>
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">{m.mode} Transit</p>
