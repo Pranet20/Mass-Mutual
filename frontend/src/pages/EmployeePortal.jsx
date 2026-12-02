@@ -197,7 +197,7 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
           </div>
           <div>
             <h1 className="font-bold text-base text-slate-900 dark:text-white">Employee Travel Portal</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Personal Allowance • Travel Claims • AI Assistance</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Personal Allowance • Travel Claims</p>
           </div>
         </div>
 
@@ -605,7 +605,6 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                               )}
                             </div>
                           </td>
-                          <td className="p-3 text-slate-600 dark:text-slate-300">{t.classification}</td>
                           <td className="p-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹{(t.amount_inr ?? 0).toLocaleString('en-IN')}</td>
                         </tr>
                       ))}
