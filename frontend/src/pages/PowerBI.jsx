@@ -191,20 +191,10 @@ export const PowerBI = () => {
             type="button"
             onClick={handleDownloadDynamicPBIT}
             className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-            title="Dynamically generates a 5-page Power BI report (.pbit) from the live active dataset in vw_travel"
+            title="Dynamically generates a 5-page Power BI report (.pbit) synced with the live active dataset in vw_travel"
           >
             <Download className="w-4 h-4 text-slate-950" />
-            <span>Download Live Power BI (.pbit)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadPBIX}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-            title="Download Pre-Cached Power BI Report (.pbix)"
-          >
-            <Download className="w-4 h-4 text-slate-950" />
-            <span>Download Pre-Cached (.pbix)</span>
+            <span>Download Live Power BI Report (.pbit)</span>
           </button>
 
           <button

@@ -13,7 +13,7 @@ SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
     SECRET_KEY = "corporate_travel_analytics_secure_jwt_secret_key_production_2026_enterprise"
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_HOURS = int(os.environ.get("ACCESS_TOKEN_EXPIRE_HOURS", "12"))
+ACCESS_TOKEN_EXPIRE_HOURS = int(os.environ.get("ACCESS_TOKEN_EXPIRE_HOURS", "72"))
 
 # In-memory sliding window rate limiter for login attempts: ip -> list of timestamps
 LOGIN_ATTEMPTS = {}

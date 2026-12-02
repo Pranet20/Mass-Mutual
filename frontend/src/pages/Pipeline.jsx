@@ -13,8 +13,8 @@ export const Pipeline = () => {
   const [quarantineRecords, setQuarantineRecords] = useState([]);
   const [resyncMsg, setResyncMsg] = useState('');
 
-  const [selectedDataset, setSelectedDataset] = useState('all');
-  const [resetFact, setResetFact] = useState(false);
+  const [selectedDataset, setSelectedDataset] = useState('dataset_2');
+  const [resetFact, setResetFact] = useState(true);
 
   // Manager & Employee Linked Exemption Form State
   const [overrideTckId, setOverrideTckId] = useState('TCK-8012');
@@ -147,10 +147,9 @@ export const Pipeline = () => {
               onChange={(e) => setSelectedDataset(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
             >
-              <option value="all">All Batches Combined (Full Year 2026 Portfolio)</option>
-              <option value="travel_raw_tickets.csv">Baseline Dataset (travel_raw_tickets.csv)</option>
-              <option value="Test_Dataset_Batch_1_Q3_2026.csv">Test Dataset Batch 1 — Q3 2026 Focus</option>
-              <option value="Test_Dataset_Batch_2_Q4_2026.csv">Test Dataset Batch 2 — Q4 2026 Year-End Focus</option>
+              <option value="dataset_1">Dataset 1 (150 Employees • 5 Null Allowances)</option>
+              <option value="dataset_2">Dataset 2 (100 Employees • 3 Null Allowances)</option>
+              <option value="dataset_3">Dataset 3 (50 Employees • 2 Null Allowances)</option>
             </select>
 
             <div className="flex items-center gap-2 pt-1">

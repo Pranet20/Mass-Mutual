@@ -148,6 +148,16 @@ def _run_pipeline_internal(csv_path: str = None, force_reprocess: bool = False) 
 
                 existing.booking_channel = rec["booking_channel"]
                 existing.cabin_class = rec["cabin_class"]
+                existing.travel_mode = rec.get("travel_mode", "Flight")
+                existing.dest_state = rec.get("dest_state", "")
+                existing.local_transit_mode = rec.get("local_transit_mode", "Corporate Cab")
+                existing.cab_allowance_inr = rec.get("cab_allowance_inr", 0.0)
+                existing.cab_allowance_local = rec.get("cab_allowance_local", 0.0)
+                existing.hotel_name = rec.get("hotel_name", "")
+                existing.stay_nights = rec.get("stay_nights", 0)
+                existing.stay_allowance_inr = rec.get("stay_allowance_inr", 0.0)
+                existing.stay_allowance_local = rec.get("stay_allowance_local", 0.0)
+                existing.local_currency = rec.get("local_currency", "INR")
                 existing.travelled_flag = travelled_flag
                 existing.trip_classification = classification
                 existing.travel_summary = summary
@@ -185,6 +195,16 @@ def _run_pipeline_internal(csv_path: str = None, force_reprocess: bool = False) 
                     fx_source=rec.get("fx_source", "Approved Corporate Finance FX Source"),
                     booking_channel=rec["booking_channel"],
                     cabin_class=rec["cabin_class"],
+                    travel_mode=rec.get("travel_mode", "Flight"),
+                    dest_state=rec.get("dest_state", ""),
+                    local_transit_mode=rec.get("local_transit_mode", "Corporate Cab"),
+                    cab_allowance_inr=rec.get("cab_allowance_inr", 0.0),
+                    cab_allowance_local=rec.get("cab_allowance_local", 0.0),
+                    hotel_name=rec.get("hotel_name", ""),
+                    stay_nights=rec.get("stay_nights", 0),
+                    stay_allowance_inr=rec.get("stay_allowance_inr", 0.0),
+                    stay_allowance_local=rec.get("stay_allowance_local", 0.0),
+                    local_currency=rec.get("local_currency", "INR"),
                     travelled_flag=travelled_flag,
                     trip_classification=classification,
                     travel_summary=summary,

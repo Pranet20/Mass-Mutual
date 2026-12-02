@@ -1,0 +1,51 @@
+employee_id,employee_name,email,business_unit,business_group,department,designation,location,quarterly_allowance_inr
+EMP-1001,Rajesh Sharma,rajesh.sharma@travelintelligence.com,Global Technology,Global Technology,Software Engineering,Senior Principal Engineer,Bengaluru,250000.0
+EMP-1002,Priya Nair,priya.nair@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Financial Planning,Lead Financial Analyst,Mumbai,180000.0
+EMP-1003,Ananya Verma,ananya.verma@travelintelligence.com,Global Technology,Global Technology,Data & AI,Lead Data Engineer,Hyderabad,200000.0
+EMP-1004,Vikram Malhotra,vikram.malhotra@travelintelligence.com,Operations & Risk,Operations & Risk,Risk Management,Director of Operations,Gurugram,220000.0
+EMP-1005,Siddharth Rao,siddharth.rao@travelintelligence.com,Global Technology,Global Technology,Cloud Architecture,Staff Cloud Architect,Bengaluru,240000.0
+EMP-1006,Kavita Deshmukh,kavita.deshmukh@travelintelligence.com,Human Resources,Human Resources,Talent Acquisition,Global HR Business Partner,Pune,140000.0
+EMP-1007,Rohan Mehta,rohan.mehta@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Corporate Treasury,VP Treasury,Mumbai,260000.0
+EMP-1008,Neha Gupta,neha.gupta@travelintelligence.com,Global Technology,Global Technology,Cybersecurity,Lead Security Engineer,Hyderabad,210000.0
+EMP-1009,Arjun Kapoor,arjun.kapoor@travelintelligence.com,Operations & Risk,Operations & Risk,Compliance,Compliance Manager,Chennai,160000.0
+EMP-1010,Deepa Joshi,deepa.joshi@travelintelligence.com,Executive Leadership,Executive Leadership,Strategy,VP Corporate Strategy,Bengaluru,300000.0
+EMP-1011,Amitabh Sen,amitabh.sen@travelintelligence.com,Sales & Marketing,Sales & Marketing,Enterprise Sales,Regional Sales Director,Delhi,220000.0
+EMP-1012,Sunita Reddy,sunita.reddy@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Actuarial Science,Senior Actuary,Mumbai,190000.0
+EMP-1013,Manish Pandey,manish.pandey@travelintelligence.com,Global Technology,Global Technology,DevOps & SRE,Principal SRE Engineer,Bengaluru,230000.0
+EMP-1014,Tarun Saxena,tarun.saxena@travelintelligence.com,Legal & Compliance,Legal & Compliance,Corporate Law,Senior Counsel,Gurugram,200000.0
+EMP-1015,Pooja Bhatia,pooja.bhatia@travelintelligence.com,Human Resources,Human Resources,People Ops,HR Operations Lead,Pune,130000.0
+EMP-1016,Gaurav Iyer,gaurav.iyer@travelintelligence.com,Sales & Marketing,Sales & Marketing,Field Marketing,Marketing Director,Bengaluru,210000.0
+EMP-1017,Divya Pillai,divya.pillai@travelintelligence.com,Global Technology,Global Technology,Product Management,Lead Product Manager,Hyderabad,220000.0
+EMP-1018,Karan Chaudhury,karan.chaudhury@travelintelligence.com,Operations & Risk,Operations & Risk,Internal Audit,Audit Manager,Mumbai,170000.0
+EMP-1019,Shruti Aggarwal,shruti.aggarwal@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Tax & Audit,Tax Manager,Delhi,180000.0
+EMP-1020,Nitin Kulkarni,nitin.kulkarni@travelintelligence.com,Global Technology,Global Technology,QA Automation,Test Automation Manager,Pune,160000.0
+EMP-1021,Swati Chawla,swati.chawla@travelintelligence.com,Sales & Marketing,Sales & Marketing,Customer Success,Head of CS,Bengaluru,190000.0
+EMP-1022,Abhishek Banerjee,abhishek.banerjee@travelintelligence.com,Global Technology,Global Technology,Mobile Engineering,Staff Android Engineer,Hyderabad,190000.0
+EMP-1023,Meera Nambiar,meera.nambiar@travelintelligence.com,Human Resources,Human Resources,Learning & Dev,L&D Manager,Chennai,140000.0
+EMP-1024,Varun Dhawan,varun.dhawan@travelintelligence.com,Sales & Marketing,Sales & Marketing,Business Dev,BD Director,Mumbai,210000.0
+EMP-1025,Ishita Roy,ishita.roy@travelintelligence.com,Legal & Compliance,Legal & Compliance,IP & Patents,Legal Specialist,Gurugram,150000.0
+EMP-1026,Alok Nath,alok.nath@travelintelligence.com,Operations & Risk,Operations & Risk,Facilities,Facilities Director,Bengaluru,160000.0
+EMP-1027,Ritu Sharma,ritu.sharma@travelintelligence.com,Global Technology,Global Technology,UI/UX Design,Lead UX Designer,Pune,170000.0
+EMP-1028,Sameer Joshi,sameer.joshi@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Accounting,Senior Accountant,Mumbai,150000.0
+EMP-1029,Nisha Agarwal,nisha.agarwal@travelintelligence.com,Global Technology,Global Technology,Database Ops,Lead DBA,Hyderabad,180000.0
+EMP-1030,Vikramaditya Bose,vikramaditya.bose@travelintelligence.com,Global Technology,Global Technology,Platform Engineering,VP Global Platforms,Bengaluru,280000.0
+EMP-1031,Sneha Kulkarni,sneha.kulkarni@travelintelligence.com,Sales & Marketing,Sales & Marketing,Digital Growth,Growth Marketing Lead,Delhi,160000.0
+EMP-1032,Aditya Singhania,aditya.singhania@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Risk Modeling,Lead Quantitative Modeler,Mumbai,210000.0
+EMP-1033,Harish Chandra,harish.chandra@travelintelligence.com,Global Technology,Global Technology,Platform Ops,Infrastructure Lead,Bengaluru,190000.0
+EMP-1034,Bhavna Shah,bhavna.shah@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Budgeting,Financial Controller,Gurugram,220000.0
+EMP-1035,Shalini Roy,shalini.roy@travelintelligence.com,Sales & Marketing,Sales & Marketing,Communications,PR & Brand Director,Mumbai,200000.0
+EMP-1036,Dinesh Varma,dinesh.varma@travelintelligence.com,Operations & Risk,Operations & Risk,Vendor Mgmt,Procurement Lead,Chennai,160000.0
+EMP-1037,Smriti Madhavan,smriti.madhavan@travelintelligence.com,Human Resources,Human Resources,Culture & DEI,DEI Programs Director,Bengaluru,150000.0
+EMP-1038,Gautam Singhal,gautam.singhal@travelintelligence.com,Global Technology,Global Technology,AI Research,Principal Research Scientist,Hyderabad,270000.0
+EMP-1039,Prashant Hegde,prashant.hegde@travelintelligence.com,Operations & Risk,Operations & Risk,Security,Information Security Officer,Pune,190000.0
+EMP-1040,Nikhil Chandrasekhar,nikhil.chandrasekhar@travelintelligence.com,Sales & Marketing,Sales & Marketing,Brand Strategy,Creative Director,Mumbai,200000.0
+EMP-1041,Indira Krishnan,indira.krishnan@travelintelligence.com,Legal & Compliance,Legal & Compliance,Ethics,Chief Ethics Officer,Delhi,230000.0
+EMP-1042,Kartik Sundaram,kartik.sundaram@travelintelligence.com,Sales & Marketing,Sales & Marketing,Product Marketing,Product Marketing Lead,Bengaluru,170000.0
+EMP-1043,Tanvi Mukherjee,tanvi.mukherjee@travelintelligence.com,Human Resources,Human Resources,Talent Sourcing,Lead Technical Recruiter,Hyderabad,130000.0
+EMP-1044,Suresh Narayanan,suresh.narayanan@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Payroll,Global Payroll Manager,Mumbai,160000.0
+EMP-1045,Karan Singla,karan.singla@travelintelligence.com,Executive Leadership,Executive Leadership,Board,Chief Operating Officer,Mumbai,320000.0
+EMP-1046,Meenakshi Natarajan,meenakshi.natarajan@travelintelligence.com,Global Technology,Global Technology,Transformation,Chief Technology Officer,Bengaluru,350000.0
+EMP-1047,Ganesh Venkatraman,ganesh.venkatraman@travelintelligence.com,Operations & Risk,Operations & Risk,Logistics,Supply Chain Director,Chennai,200000.0
+EMP-1048,Rameshwar Prasad,rameshwar.prasad@travelintelligence.com,Legal & Compliance,Legal & Compliance,Regulatory,Regulatory Affairs Lead,Gurugram,180000.0
+EMP-1049,Anuradha Sen,anuradha.sen@travelintelligence.com,Global Technology,Global Technology,Systems Architecture,Principal Systems Architect,Bengaluru,
+EMP-1050,Bhaskar Nambiar,bhaskar.nambiar@travelintelligence.com,Finance & Actuarial,Finance & Actuarial,Investment Strategy,Portfolio Manager,Mumbai,

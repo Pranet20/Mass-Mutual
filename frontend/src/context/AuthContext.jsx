@@ -46,8 +46,36 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  // Set up global Axios interceptors for JWT Bearer token propagation and 401 auto-logout
+  // Silent token refresh & resilient Axios configuration (prevents idle session expiry & transient fetch errors)
   useEffect(() => {
+    axios.defaults.timeout = 30000;
+
+    const refreshSession = () => {
+      const activeToken = localStorage.getItem('access_token') || localStorage.getItem('token');
+      if (!activeToken) return;
+      axios.post('/api/auth/refresh', {}, {
+        headers: { Authorization: `Bearer ${activeToken}` }
+      })
+      .then((res) => {
+        if (res.data?.access_token) {
+          localStorage.setItem('access_token', res.data.access_token);
+          localStorage.setItem('token', res.data.access_token);
+          localStorage.setItem('user', JSON.stringify(res.data));
+          axios.defaults.headers.common['Authorization'] = `Bearer ${res.data.access_token}`;
+          setUser(res.data);
+        }
+      })
+      .catch(() => {});
+    };
+
+    const intervalId = setInterval(refreshSession, 30 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshSession();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     const reqInterceptor = axios.interceptors.request.use((config) => {
       const activeToken = localStorage.getItem('access_token') || localStorage.getItem('token');
       if (activeToken) {
@@ -60,9 +88,15 @@ export const AuthProvider = ({ children }) => {
 
     const resInterceptor = axios.interceptors.response.use(
       (response) => response,
-      (error) => {
-        if (error.response && error.response.status === 401) {
-          // Stale, expired, or invalid JWT detected: purge storage and show LoginModal
+      async (error) => {
+        const config = error.config || {};
+        const status = error.response?.status;
+        if ((!error.response || status === 502 || status === 503 || status === 504) && (config.__retryCount || 0) < 2) {
+          config.__retryCount = (config.__retryCount || 0) + 1;
+          await new Promise((r) => setTimeout(r, 1000 * config.__retryCount));
+          return axios(config);
+        }
+        if (status === 401) {
           localStorage.removeItem('access_token');
           localStorage.removeItem('token');
           localStorage.removeItem('user');
@@ -74,6 +108,8 @@ export const AuthProvider = ({ children }) => {
     );
 
     return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
       axios.interceptors.request.eject(reqInterceptor);
       axios.interceptors.response.eject(resInterceptor);
     };

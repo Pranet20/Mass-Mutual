@@ -11,12 +11,20 @@ DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{DB_PATH}")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-engine = create_engine(
-    DATABASE_URL,
-    echo=False,
-    connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {},
-    pool_pre_ping=True
-)
+is_sqlite = "sqlite" in DATABASE_URL
+engine_kwargs = {
+    "echo": False,
+    "connect_args": {"check_same_thread": False} if is_sqlite else {},
+    "pool_pre_ping": True,
+}
+if not is_sqlite:
+    engine_kwargs.update({
+        "pool_size": 10,
+        "max_overflow": 20,
+        "pool_recycle": 1800,
+    })
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
 Base = declarative_base()
 
@@ -52,6 +60,26 @@ class StagingTicket(Base):
     currency = Column(String(10))
     booking_channel = Column(String(50))
     cabin_class = Column(String(50))
+    travel_mode = Column(String(30), default="Flight", index=True)
+    dest_state = Column(String(100), default="")
+    local_transit_mode = Column(String(50), default="Corporate Cab")
+    cab_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    cab_allowance_local = Column(Numeric(18, 2), default=0.0)
+    hotel_name = Column(String(150), default="")
+    stay_nights = Column(Integer, default=0)
+    stay_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    stay_allowance_local = Column(Numeric(18, 2), default=0.0)
+    local_currency = Column(String(10), default="INR")
+    travel_mode = Column(String(30), default="Flight")
+    dest_state = Column(String(100), default="")
+    local_transit_mode = Column(String(50), default="Corporate Cab")
+    cab_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    cab_allowance_local = Column(Numeric(18, 2), default=0.0)
+    hotel_name = Column(String(150), default="")
+    stay_nights = Column(Integer, default=0)
+    stay_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    stay_allowance_local = Column(Numeric(18, 2), default=0.0)
+    local_currency = Column(String(10), default="INR")
     record_hash = Column(String(64), index=True)
     source_file = Column(String(150), default="travel_raw_tickets.csv")
     source_file_hash = Column(String(64))
@@ -84,6 +112,26 @@ class CleansedTicket(Base):
     original_currency = Column(String(10))
     booking_channel = Column(String(50))
     cabin_class = Column(String(50))
+    travel_mode = Column(String(30), default="Flight", index=True)
+    dest_state = Column(String(100), default="")
+    local_transit_mode = Column(String(50), default="Corporate Cab")
+    cab_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    cab_allowance_local = Column(Numeric(18, 2), default=0.0)
+    hotel_name = Column(String(150), default="")
+    stay_nights = Column(Integer, default=0)
+    stay_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    stay_allowance_local = Column(Numeric(18, 2), default=0.0)
+    local_currency = Column(String(10), default="INR")
+    travel_mode = Column(String(30), default="Flight")
+    dest_state = Column(String(100), default="")
+    local_transit_mode = Column(String(50), default="Corporate Cab")
+    cab_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    cab_allowance_local = Column(Numeric(18, 2), default=0.0)
+    hotel_name = Column(String(150), default="")
+    stay_nights = Column(Integer, default=0)
+    stay_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    stay_allowance_local = Column(Numeric(18, 2), default=0.0)
+    local_currency = Column(String(10), default="INR")
     is_duplicate = Column(Integer, default=0)
     record_hash = Column(String(64))
     source_file = Column(String(150), default="travel_raw_tickets.csv")
@@ -188,6 +236,16 @@ class FactTravelTicket(Base):
 
     booking_channel = Column(String(50))
     cabin_class = Column(String(50))
+    travel_mode = Column(String(30), default="Flight", index=True)
+    dest_state = Column(String(100), default="")
+    local_transit_mode = Column(String(50), default="Corporate Cab")
+    cab_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    cab_allowance_local = Column(Numeric(18, 2), default=0.0)
+    hotel_name = Column(String(150), default="")
+    stay_nights = Column(Integer, default=0)
+    stay_allowance_inr = Column(Numeric(18, 2), default=0.0)
+    stay_allowance_local = Column(Numeric(18, 2), default=0.0)
+    local_currency = Column(String(10), default="INR")
     
     # Derived analytical columns
     travelled_flag = Column(String(5), index=True)
@@ -282,6 +340,25 @@ def init_db():
             if 'business_group' not in emp_cols:
                 conn.exec_driver_sql("ALTER TABLE employee_master ADD COLUMN business_group VARCHAR(100);")
         
+        new_travel_cols = [
+            ("travel_mode", "VARCHAR(30) DEFAULT 'Flight'"),
+            ("dest_state", "VARCHAR(100) DEFAULT ''"),
+            ("local_transit_mode", "VARCHAR(50) DEFAULT 'Corporate Cab'"),
+            ("cab_allowance_inr", "NUMERIC(18, 2) DEFAULT 0"),
+            ("cab_allowance_local", "NUMERIC(18, 2) DEFAULT 0"),
+            ("hotel_name", "VARCHAR(150) DEFAULT ''"),
+            ("stay_nights", "INTEGER DEFAULT 0"),
+            ("stay_allowance_inr", "NUMERIC(18, 2) DEFAULT 0"),
+            ("stay_allowance_local", "NUMERIC(18, 2) DEFAULT 0"),
+            ("local_currency", "VARCHAR(10) DEFAULT 'INR'"),
+        ]
+        for tbl_name in ('staging_tickets', 'cleansed_tickets', 'fact_travel_tickets'):
+            if tbl_name in existing_tables:
+                t_cols = [c['name'] for c in inspector.get_columns(tbl_name)]
+                for col_name, col_ddl in new_travel_cols:
+                    if col_name not in t_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE {tbl_name} ADD COLUMN {col_name} {col_ddl};")
+
         if 'fact_travel_tickets' in existing_tables:
             fact_cols = [c['name'] for c in inspector.get_columns('fact_travel_tickets')]
             if 'business_group' not in fact_cols:
@@ -326,6 +403,16 @@ def init_db():
             fx_source,
             booking_channel,
             cabin_class,
+            travel_mode,
+            dest_state,
+            local_transit_mode,
+            cab_allowance_inr,
+            cab_allowance_local,
+            hotel_name,
+            stay_nights,
+            stay_allowance_inr,
+            stay_allowance_local,
+            local_currency,
             travelled_flag,
             trip_classification,
             travel_summary,

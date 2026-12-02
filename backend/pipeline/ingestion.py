@@ -136,6 +136,18 @@ def ingest_raw_tickets(file_path: str = None) -> tuple:
             canonical_str = f"{t_id}|{e_id}|{row.get('trip_id','')}|{t_date}|{row.get('return_date','')}|{row.get('origin_city','')}|{row.get('dest_city','')}|{row.get('ticket_status','')}|{amt}|{raw_curr}|{row.get('booking_channel','')}|{row.get('cabin_class','')}"
             rec_hash = hashlib.sha256(canonical_str.encode("utf-8")).hexdigest()
 
+            def _safe_float(val, default=0.0):
+                try:
+                    return float(val) if val not in (None, "") else default
+                except (ValueError, TypeError):
+                    return default
+
+            def _safe_int(val, default=0):
+                try:
+                    return int(float(val)) if val not in (None, "") else default
+                except (ValueError, TypeError):
+                    return default
+
             staging_obj = StagingTicket(
                 batch_id=batch_id,
                 ticket_id=t_id,
@@ -153,6 +165,16 @@ def ingest_raw_tickets(file_path: str = None) -> tuple:
                 currency=raw_curr,
                 booking_channel=(row.get("booking_channel") or "").strip(),
                 cabin_class=(row.get("cabin_class") or "").strip(),
+                travel_mode=(row.get("travel_mode") or "Flight").strip(),
+                dest_state=(row.get("dest_state") or "").strip(),
+                local_transit_mode=(row.get("local_transit_mode") or "Corporate Cab").strip(),
+                cab_allowance_inr=_safe_float(row.get("cab_allowance_inr"), 0.0),
+                cab_allowance_local=_safe_float(row.get("cab_allowance_local"), 0.0),
+                hotel_name=(row.get("hotel_name") or "").strip(),
+                stay_nights=_safe_int(row.get("stay_nights"), 0),
+                stay_allowance_inr=_safe_float(row.get("stay_allowance_inr"), 0.0),
+                stay_allowance_local=_safe_float(row.get("stay_allowance_local"), 0.0),
+                local_currency=(row.get("local_currency") or "").strip().upper(),
                 record_hash=rec_hash,
                 source_file=source_filename,
                 source_file_hash=source_file_hash,

@@ -91,36 +91,58 @@ export const EmployeeDetailModal = ({ employeeId, onClose }) => {
                 </p>
               </div>
 
-              {/* Detailed Ticket Table */}
+              {/* Detailed Ticket & Full Visitation Table */}
               <div>
-                <h4 className="text-sm font-bold text-slate-800 dark:text-white mb-3">Recorded Travel Tickets</h4>
+                <h4 className="text-sm font-bold text-slate-800 dark:text-white mb-3">
+                  Full Visitation Report — Transit Modes (Flight/Train/Bus), City Cab &amp; Hotel Stays
+                </h4>
                 <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 font-semibold uppercase">
                       <tr>
-                        <th className="p-3">Ticket ID</th>
-                        <th className="p-3">Origin → Dest</th>
+                        <th className="p-3">Ticket &amp; Mode</th>
+                        <th className="p-3">Destination (State / Country)</th>
+                        <th className="p-3">City Transit &amp; Cab Allowance</th>
+                        <th className="p-3">Hotel Stay &amp; Allowance</th>
                         <th className="p-3">Status</th>
-                        <th className="p-3">Classification</th>
-                        <th className="p-3 text-right">Amount (INR)</th>
+                        <th className="p-3 text-right">Fare (INR)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
                       {data.tickets.map((t) => (
                         <tr key={t.ticket_id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50">
-                          <td className="p-3 font-mono font-medium text-blue-600 dark:text-blue-400">{t.ticket_id}</td>
-                          <td className="p-3 text-slate-800 dark:text-slate-200 font-medium">{t.origin} → {t.destination}</td>
+                          <td className="p-3">
+                            <div className="font-mono font-medium text-blue-600 dark:text-blue-400">{t.ticket_id}</div>
+                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                              {t.travel_mode || 'Flight'}
+                            </span>
+                          </td>
+                          <td className="p-3 text-slate-800 dark:text-slate-200 font-medium">
+                            <div>{t.origin} → {t.destination}</div>
+                            <div className="text-[11px] text-slate-500">State: {t.dest_state || t.dest_country} • {t.classification}</div>
+                          </td>
+                          <td className="p-3 text-slate-700 dark:text-slate-300">
+                            <div className="font-semibold">{t.local_transit_mode || 'Corporate Cab'}</div>
+                            <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                              {t.local_currency || 'INR'} {(t.cab_allowance_local ?? 0).toLocaleString('en-IN')} (₹{(t.cab_allowance_inr ?? 0).toLocaleString('en-IN')})
+                            </div>
+                          </td>
+                          <td className="p-3 text-slate-700 dark:text-slate-300">
+                            <div className="font-semibold">{t.hotel_name || 'Partner Hotel'} ({t.stay_nights || 0}N)</div>
+                            <div className="text-[11px] font-mono text-blue-700 dark:text-blue-400">
+                              {t.local_currency || 'INR'} {(t.stay_allowance_local ?? 0).toLocaleString('en-IN')} (₹{(t.stay_allowance_inr ?? 0).toLocaleString('en-IN')})
+                            </div>
+                          </td>
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                               t.travelled === 'Y' 
                                 ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' 
                                 : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
                             }`}>
-                              {t.status} ({t.travelled === 'Y' ? 'Travelled' : 'Not Travelled'})
+                              {t.status} ({t.travelled === 'Y' ? 'Flown' : 'Not Travelled'})
                             </span>
                           </td>
-                          <td className="p-3 text-slate-600 dark:text-slate-300">{t.classification}</td>
-                          <td className="p-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹{t.amount_inr.toLocaleString('en-IN')}</td>
+                          <td className="p-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹{(t.amount_inr ?? 0).toLocaleString('en-IN')}</td>
                         </tr>
                       ))}
                     </tbody>

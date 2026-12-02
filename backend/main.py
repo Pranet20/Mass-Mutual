@@ -387,31 +387,10 @@ def login(req: LoginRequest, request: Request):
 
 @app.post("/api/auth/signup")
 def signup(req: SignupRequest):
-    if len(req.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long")
-
-    user, msg = register_user(
-        email=req.email,
-        password=req.password,
-        name=req.name,
-        role="employee", # Public registration is strictly restricted to employee role
-        employee_id=req.employee_id,
-        business_unit=req.business_unit or "Global Technology",
-        department=req.department or "Software Engineering",
-        designation=req.designation or "Senior Engineer"
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Public self-registration is disabled for data security. Please contact your Travel Desk Manager to be onboarded via Employee Directory or CSV Import."
     )
-    if not user:
-        raise HTTPException(status_code=400, detail=msg)
-    
-    token = create_access_token({"sub": user.email, "role": user.role, "employee_id": user.employee_id})
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "email": user.email,
-        "name": user.name,
-        "role": user.role,
-        "employee_id": user.employee_id
-    }
 
 @app.post("/api/auth/google")
 def google_auth(req: GoogleAuthRequest):
@@ -455,6 +434,19 @@ def google_auth(req: GoogleAuthRequest):
 @app.get("/api/auth/me")
 def get_current_user_profile(current_user: User = Depends(get_current_user)):
     return {
+        "email": current_user.email,
+        "name": current_user.name,
+        "role": current_user.role,
+        "employee_id": current_user.employee_id
+    }
+
+@app.post("/api/auth/refresh")
+def refresh_access_token(current_user: User = Depends(get_current_user)):
+    """Silently issues a fresh JWT token to keep active sessions alive without reloading."""
+    token = create_access_token({"sub": current_user.email, "role": current_user.role, "employee_id": current_user.employee_id})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
         "email": current_user.email,
         "name": current_user.name,
         "role": current_user.role,
@@ -734,9 +726,30 @@ def get_dashboard_stats(
 
     session.close()
 
+    mode_agg = {}
+    total_cab_inr = 0.0
+    total_stay_inr = 0.0
+    for t in flown_tickets:
+        tm = getattr(t, "travel_mode", None) or "Flight"
+        if tm not in mode_agg:
+            mode_agg[tm] = {"mode": tm, "trips": set(), "legs": 0, "spend_inr": 0.0}
+        mode_agg[tm]["trips"].add(t.trip_id)
+        mode_agg[tm]["legs"] += 1
+        mode_agg[tm]["spend_inr"] += float(t.amount_inr or 0.0)
+        total_cab_inr += float(getattr(t, "cab_allowance_inr", 0.0) or 0.0)
+        total_stay_inr += float(getattr(t, "stay_allowance_inr", 0.0) or 0.0)
+
+    by_travel_mode = [
+        {"mode": k, "trip_count": len(v["trips"]), "leg_count": v["legs"], "spend_inr": round(v["spend_inr"], 2)}
+        for k, v in sorted(mode_agg.items(), key=lambda x: x[1]["legs"], reverse=True)
+    ]
+
     return {
         "kpis": {
             "total_spend_inr": round(total_spend_inr, 2),
+            "total_cab_allowance_inr": round(total_cab_inr, 2),
+            "total_stay_allowance_inr": round(total_stay_inr, 2),
+            "total_visitation_spend_inr": round(total_spend_inr + total_cab_inr + total_stay_inr, 2),
             "total_tickets": total_tickets,
             "total_trips": total_distinct_trips,
             "active_trips": flown_distinct_trips,
@@ -751,6 +764,7 @@ def get_dashboard_stats(
         "by_business_group": by_bg,
         "by_business_unit": by_bu,
         "by_travel_summary": by_summary,
+        "by_travel_mode": by_travel_mode,
         "monthly_trend": monthly_data
     }
 
@@ -1096,7 +1110,19 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
                 "override_applied": bool(t.override_applied) or (t.ticket_id in override_reasons),
                 "override_reason": override_reasons.get(t.ticket_id, ""),
                 "amount_inr": t.amount_inr,
-                "booking_channel": t.booking_channel
+                "booking_channel": t.booking_channel,
+                "cabin_class": t.cabin_class,
+                "travel_mode": getattr(t, "travel_mode", None) or "Flight",
+                "dest_state": getattr(t, "dest_state", None) or t.dest_country,
+                "dest_country": t.dest_country,
+                "local_transit_mode": getattr(t, "local_transit_mode", None) or "Corporate Cab",
+                "cab_allowance_inr": float(getattr(t, "cab_allowance_inr", 0.0) or 0.0),
+                "cab_allowance_local": float(getattr(t, "cab_allowance_local", 0.0) or 0.0),
+                "hotel_name": getattr(t, "hotel_name", None) or f"Executive Suites {t.dest_city}",
+                "stay_nights": int(getattr(t, "stay_nights", 0) or 0),
+                "stay_allowance_inr": float(getattr(t, "stay_allowance_inr", 0.0) or 0.0),
+                "stay_allowance_local": float(getattr(t, "stay_allowance_local", 0.0) or 0.0),
+                "local_currency": getattr(t, "local_currency", None) or t.currency or "INR"
             }
             for t in tickets
         ]
@@ -1355,16 +1381,88 @@ class PipelineTriggerRequest(BaseModel):
 @app.get("/api/pipeline/datasets")
 def list_available_datasets():
     return [
-        {"id": "all", "name": "All Batches Combined (Full Year 2026 Portfolio)", "filename": "all"},
-        {"id": "travel_raw_tickets.csv", "name": "Baseline Dataset (travel_raw_tickets.csv)", "filename": "travel_raw_tickets.csv"},
-        {"id": "Test_Dataset_Batch_1_Q3_2026.csv", "name": "Test Dataset Batch 1 — Q3 2026", "filename": "Test_Dataset_Batch_1_Q3_2026.csv"},
-        {"id": "Test_Dataset_Batch_2_Q4_2026.csv", "name": "Test Dataset Batch 2 — Q4 2026", "filename": "Test_Dataset_Batch_2_Q4_2026.csv"}
+        {"id": "dataset_1", "name": "Dataset 1 (150 Employees • 5 Null Allowances)", "filename": "datasets/dataset_1/tickets.csv"},
+        {"id": "dataset_2", "name": "Dataset 2 (100 Employees • 3 Null Allowances)", "filename": "datasets/dataset_2/tickets.csv"},
+        {"id": "dataset_3", "name": "Dataset 3 (50 Employees • 2 Null Allowances)", "filename": "datasets/dataset_3/tickets.csv"}
     ]
+
+def _sync_employees_from_csv(emp_csv_path: str):
+    if not os.path.exists(emp_csv_path):
+        return
+    session = SessionLocal()
+    try:
+        session.query(EmployeeMaster).delete()
+        with open(emp_csv_path, "r", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                emp_id = (row.get("employee_id") or "").strip()
+                if not emp_id:
+                    continue
+                raw_allow = (row.get("quarterly_allowance_inr") or "").strip()
+                allow = float(raw_allow) if raw_allow != "" else None
+                bu = (row.get("business_unit") or "Global Technology").strip()
+                bg = (row.get("business_group") or bu).strip()
+                dept = (row.get("department") or "Engineering").strip()
+                desig = (row.get("designation") or "Specialist").strip()
+                loc = (row.get("location") or "Bengaluru").strip()
+                name = (row.get("employee_name") or emp_id).strip()
+                email = (row.get("email") or f"{emp_id.lower()}@travelintelligence.com").strip()
+
+                if emp_id == "EMP-1002":
+                    # Preserve SCD Type-2 historical record for Priya Nair
+                    session.add(EmployeeMaster(
+                        employee_id="EMP-1002", employee_name=name, email=email,
+                        business_unit="Operations & Risk", business_group="Operations & Risk",
+                        department="Risk Operations", designation="Financial Analyst", location=loc,
+                        manager_id="MGR-5002", effective_start_date="2026-01-01",
+                        effective_end_date="2026-06-30", quarterly_allowance_inr=allow, is_current=0
+                    ))
+                    session.add(EmployeeMaster(
+                        employee_id="EMP-1002", employee_name=name, email=email,
+                        business_unit=bu, business_group=bg,
+                        department=dept, designation=desig, location=loc,
+                        manager_id="MGR-5002", effective_start_date="2026-07-01",
+                        effective_end_date="9999-12-31", quarterly_allowance_inr=allow, is_current=1
+                    ))
+                else:
+                    session.add(EmployeeMaster(
+                        employee_id=emp_id, employee_name=name, email=email,
+                        business_unit=bu, business_group=bg,
+                        department=dept, designation=desig, location=loc,
+                        manager_id="MGR-5001", effective_start_date="2026-01-01",
+                        effective_end_date="9999-12-31", quarterly_allowance_inr=allow, is_current=1
+                    ))
+        session.commit()
+    finally:
+        session.close()
 
 @app.post("/api/pipeline/run")
 def trigger_pipeline(req: Optional[PipelineTriggerRequest] = None, current_user: User = Depends(require_role(["manager", "admin"]))):
-    dataset_choice = (req.dataset if req else "all") or "all"
-    reset_fact = req.reset_fact if req else False
+    dataset_choice = (req.dataset if req else "dataset_2") or "dataset_2"
+    if dataset_choice == "all":
+        dataset_choice = "dataset_2"
+    reset_fact = req.reset_fact if req else True
+
+    root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    data_dir = os.path.join(os.path.dirname(__file__), "data")
+
+    if dataset_choice in ("dataset_1", "dataset_2", "dataset_3"):
+        ds_dir = os.path.join(root_dir, "datasets", dataset_choice)
+        emp_csv = os.path.join(ds_dir, "employees.csv")
+        tck_csv = os.path.join(ds_dir, "tickets.csv")
+        if not os.path.exists(tck_csv):
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_choice}' not found on server.")
+
+        from database.models import CleansedTicket as _CleansedTicket, StagingTicket as _StagingTicket
+        session = SessionLocal()
+        session.query(FactTravelTicket).delete()
+        session.query(_CleansedTicket).delete()
+        session.query(_StagingTicket).delete()
+        session.commit()
+        session.close()
+
+        _sync_employees_from_csv(emp_csv)
+        return run_end_to_end_pipeline(tck_csv, force_reprocess=True)
 
     session = SessionLocal()
     if reset_fact:
@@ -1372,26 +1470,12 @@ def trigger_pipeline(req: Optional[PipelineTriggerRequest] = None, current_user:
         session.commit()
     session.close()
 
-    root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    data_dir = os.path.join(os.path.dirname(__file__), "data")
-
-    if dataset_choice == "all":
-        base_path = os.path.join(data_dir, "travel_raw_tickets.csv")
-        res = run_end_to_end_pipeline(base_path, force_reprocess=True)
-        for b_name in ["Test_Dataset_Batch_1_Q3_2026.csv", "Test_Dataset_Batch_2_Q4_2026.csv"]:
-            candidate = os.path.join(root_dir, b_name)
-            if not os.path.exists(candidate):
-                candidate = os.path.join(data_dir, b_name)
-            if os.path.exists(candidate):
-                run_end_to_end_pipeline(candidate, force_reprocess=True)
-        return res
-    else:
-        target_path = os.path.join(data_dir, dataset_choice)
-        if not os.path.exists(target_path):
-            target_path = os.path.join(root_dir, dataset_choice)
-        if not os.path.exists(target_path):
-            raise HTTPException(status_code=404, detail=f"Dataset file '{dataset_choice}' not found on server.")
-        return run_end_to_end_pipeline(target_path, force_reprocess=True)
+    target_path = os.path.join(data_dir, dataset_choice)
+    if not os.path.exists(target_path):
+        target_path = os.path.join(root_dir, dataset_choice)
+    if not os.path.exists(target_path):
+        raise HTTPException(status_code=404, detail=f"Dataset file '{dataset_choice}' not found on server.")
+    return run_end_to_end_pipeline(target_path, force_reprocess=True)
 
 @app.post("/api/pipeline/upload-csv")
 def upload_pipeline_csv(file: UploadFile = File(...), current_user: User = Depends(require_role(["manager", "admin"]))):

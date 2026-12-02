@@ -497,6 +497,42 @@ export const Dashboard = ({ onNavigateToPowerBI }) => {
           </div>
         </div>
       </div>
+
+      {/* BI Tile 4: Multi-Modal Transit (Flight / Train / Bus) & Visitation Allowances */}
+      <div className="p-6 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700 pb-3">
+          <div>
+            <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+              BI Tile 4: Multi-Modal Transit (Flight / Train / Bus) &amp; Visitation Allowances
+            </h4>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Complete employee travel footprint including intercity transit modes, city cab allowances, and hotel stays
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+            <span className="px-3 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800">
+              Cab Allowance: ₹{(stats?.kpis?.total_cab_allowance_inr ?? 0).toLocaleString('en-IN')}
+            </span>
+            <span className="px-3 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-bold border border-blue-200 dark:border-blue-800">
+              Hotel Stay: ₹{(stats?.kpis?.total_stay_allowance_inr ?? 0).toLocaleString('en-IN')}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {(stats?.by_travel_mode || []).map((m, idx) => (
+            <div key={idx} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-600 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">{m.mode} Transit</p>
+                <p className="text-xl font-black text-slate-900 dark:text-white mt-0.5">{m.leg_count} <span className="text-xs font-semibold text-slate-500">({m.trip_count} Trips)</span></p>
+              </div>
+              <div className="text-right font-mono text-xs font-bold text-blue-600 dark:text-blue-400">
+                ₹{(m.spend_inr ?? 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };

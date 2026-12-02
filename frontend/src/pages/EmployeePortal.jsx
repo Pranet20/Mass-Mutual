@@ -561,20 +561,32 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 font-semibold uppercase">
                       <tr>
-                        <th className="p-3">Ticket ID</th>
+                        <th className="p-3">Ticket &amp; Mode</th>
                         <th className="p-3">Travel Date</th>
-                        <th className="p-3">Route (Origin → Destination)</th>
+                        <th className="p-3">Route &amp; State</th>
+                        <th className="p-3">City Cab &amp; Hotel Stay</th>
                         <th className="p-3 text-center">Approval Status</th>
-                        <th className="p-3">Classification</th>
-                        <th className="p-3 text-right">Amount (INR)</th>
+                        <th className="p-3 text-right">Ticket Fare (INR)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700 font-medium">
                       {data.tickets.map((t) => (
                         <tr key={t.ticket_id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50">
-                          <td className="p-3 font-mono font-bold text-blue-600 dark:text-blue-400">{t.ticket_id}</td>
+                          <td className="p-3">
+                            <div className="font-mono font-bold text-blue-600 dark:text-blue-400">{t.ticket_id}</div>
+                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                              {t.travel_mode || 'Flight'}
+                            </span>
+                          </td>
                           <td className="p-3 font-mono text-slate-600 dark:text-slate-300">{t.travel_date}</td>
-                          <td className="p-3 text-slate-900 dark:text-white font-semibold">{t.origin} → {t.destination}</td>
+                          <td className="p-3 text-slate-900 dark:text-white font-semibold">
+                            <div>{t.origin} → {t.destination}</div>
+                            <div className="text-[11px] font-normal text-slate-500">State: {t.dest_state || t.dest_country} • {t.classification}</div>
+                          </td>
+                          <td className="p-3 text-slate-600 dark:text-slate-300">
+                            <div className="text-[11px] font-semibold">{t.local_transit_mode || 'Corporate Cab'}: {t.local_currency || 'INR'} {(t.cab_allowance_local ?? 0).toLocaleString('en-IN')} (₹{(t.cab_allowance_inr ?? 0).toLocaleString('en-IN')})</div>
+                            <div className="text-[11px] text-slate-500">{t.hotel_name || 'Partner Hotel'} ({t.stay_nights || 0}N): {t.local_currency || 'INR'} {(t.stay_allowance_local ?? 0).toLocaleString('en-IN')} (₹{(t.stay_allowance_inr ?? 0).toLocaleString('en-IN')})</div>
+                          </td>
                           <td className="p-3 text-center">
                             <div className="flex flex-col items-center gap-1">
                               <span className={`px-2.5 py-1 rounded text-[10px] font-bold ${

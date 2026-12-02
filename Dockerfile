@@ -22,9 +22,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend codebase and CSV datasets
+# Copy backend codebase, datasets, and Power BI assets
 COPY backend/ ./backend/
-COPY *.csv ./
+COPY datasets/ ./datasets/
 COPY powerbi/ ./powerbi/
 # Copy frontend production build to dist
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist

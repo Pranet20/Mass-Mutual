@@ -18,6 +18,122 @@ COUNTRY_ISO_MAP = {
     "Switzerland": "CH"
 }
 
+COUNTRY_CURRENCY_MAP = {
+    "India": "INR",
+    "United States": "USD",
+    "United Kingdom": "GBP",
+    "Singapore": "SGD",
+    "Germany": "EUR",
+    "United Arab Emirates": "AED",
+    "Japan": "JPY",
+    "Australia": "AUD",
+    "Canada": "CAD",
+    "Switzerland": "CHF"
+}
+
+CITY_STATE_MAP = {
+    "Bengaluru": "Karnataka",
+    "Mumbai": "Maharashtra",
+    "Delhi": "Delhi NCR",
+    "Hyderabad": "Telangana",
+    "Pune": "Maharashtra",
+    "Chennai": "Tamil Nadu",
+    "Boston": "Massachusetts",
+    "New York": "New York",
+    "San Francisco": "California",
+    "Chicago": "Illinois",
+    "London": "England",
+    "Frankfurt": "Hesse",
+    "Munich": "Bavaria",
+    "Singapore": "Central Singapore",
+    "Dubai": "Dubai",
+    "Tokyo": "Tokyo",
+    "Sydney": "New South Wales",
+    "Toronto": "Ontario",
+    "Zurich": "Zurich"
+}
+
+CITY_HOTEL_MAP = {
+    "Bengaluru": "ITC Gardenia Bengaluru",
+    "Mumbai": "Taj Lands End Mumbai",
+    "Delhi": "The Oberoi New Delhi",
+    "Hyderabad": "Park Hyatt Hyderabad",
+    "Pune": "JW Marriott Pune",
+    "Chennai": "ITC Grand Chola Chennai",
+    "Boston": "Marriott Copley Place Boston",
+    "New York": "Hilton Midtown New York",
+    "San Francisco": "Fairmont San Francisco",
+    "London": "Hilton London Paddington",
+    "Frankfurt": "Steigenberger Frankfurter Hof",
+    "Singapore": "Marina Bay Sands Singapore",
+    "Dubai": "JW Marriott Marquis Dubai",
+    "Tokyo": "Park Hyatt Tokyo",
+    "Sydney": "Four Seasons Sydney",
+    "Toronto": "Fairmont Royal York Toronto",
+    "Zurich": "Baur au Lac Zurich"
+}
+
+FX_TO_INR_MAP = {
+    "INR": 1.0, "USD": 85.0, "GBP": 108.0, "EUR": 92.0,
+    "CHF": 95.0, "CAD": 62.0, "SGD": 63.0, "AED": 23.0,
+    "JPY": 0.57, "AUD": 55.0
+}
+
+def _derive_visitation_details(t):
+    dest_country = (t.dest_country or "India").strip()
+    dest_city = (t.dest_city or "").strip()
+    local_curr = (getattr(t, "local_currency", None) or "").strip().upper()
+    if not local_curr or local_curr not in FX_TO_INR_MAP:
+        local_curr = COUNTRY_CURRENCY_MAP.get(dest_country, "INR")
+
+    dest_state = (getattr(t, "dest_state", None) or "").strip() or CITY_STATE_MAP.get(dest_city, dest_country)
+    hotel_name = (getattr(t, "hotel_name", None) or "").strip() or CITY_HOTEL_MAP.get(dest_city, f"Executive Suites {dest_city or dest_country}")
+
+    travel_mode = (getattr(t, "travel_mode", None) or "").strip()
+    if not travel_mode:
+        travel_mode = "Flight"
+
+    local_transit = (getattr(t, "local_transit_mode", None) or "").strip() or "Corporate Cab"
+
+    nights = int(getattr(t, "stay_nights", 0) or 0)
+    if nights <= 0:
+        nights = 3 if local_curr == "INR" else 5
+
+    rate = FX_TO_INR_MAP.get(local_curr, 1.0)
+    cab_local = float(getattr(t, "cab_allowance_local", 0.0) or 0.0)
+    cab_inr = float(getattr(t, "cab_allowance_inr", 0.0) or 0.0)
+    if cab_local == 0.0 and cab_inr == 0.0:
+        cab_local = 2500.0 if local_curr == "INR" else (12000.0 if local_curr == "JPY" else 120.0)
+        cab_inr = round(cab_local * rate, 2)
+    elif cab_inr == 0.0:
+        cab_inr = round(cab_local * rate, 2)
+    elif cab_local == 0.0:
+        cab_local = round(cab_inr / rate, 2)
+
+    stay_local = float(getattr(t, "stay_allowance_local", 0.0) or 0.0)
+    stay_inr = float(getattr(t, "stay_allowance_inr", 0.0) or 0.0)
+    if stay_local == 0.0 and stay_inr == 0.0:
+        per_night_local = 6500.0 if local_curr == "INR" else (28000.0 if local_curr == "JPY" else 240.0)
+        stay_local = round(per_night_local * nights, 2)
+        stay_inr = round(stay_local * rate, 2)
+    elif stay_inr == 0.0:
+        stay_inr = round(stay_local * rate, 2)
+    elif stay_local == 0.0:
+        stay_local = round(stay_inr / rate, 2)
+
+    return {
+        "travel_mode": travel_mode,
+        "dest_state": dest_state,
+        "local_transit_mode": local_transit,
+        "cab_allowance_inr": cab_inr,
+        "cab_allowance_local": cab_local,
+        "hotel_name": hotel_name,
+        "stay_nights": nights,
+        "stay_allowance_inr": stay_inr,
+        "stay_allowance_local": stay_local,
+        "local_currency": local_curr,
+    }
+
 def enrich_ticket_data(batch_id: str = None) -> list:
     """
     SCD Type-2 Temporal Enrichment:
@@ -67,6 +183,7 @@ def enrich_ticket_data(batch_id: str = None) -> list:
         
         orig_iso = country_db_map.get(orig_country_clean, COUNTRY_ISO_MAP.get(t.origin_country, "XX"))
         dest_iso = country_db_map.get(dest_country_clean, COUNTRY_ISO_MAP.get(t.dest_country, "XX"))
+        vis = _derive_visitation_details(t)
         
         enriched_records.append({
             "ticket_id": t.ticket_id,
@@ -95,6 +212,7 @@ def enrich_ticket_data(batch_id: str = None) -> list:
             "fx_source": getattr(t, "fx_source", "Approved Corporate Finance FX Source"),
             "booking_channel": t.booking_channel,
             "cabin_class": t.cabin_class,
+            **vis,
             "is_duplicate": t.is_duplicate,
             "record_hash": t.record_hash,
             "source_file": t.source_file

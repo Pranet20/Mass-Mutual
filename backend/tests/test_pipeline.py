@@ -464,11 +464,13 @@ def test_38_powerbi_source_contract_vw_travel_schema():
             "fx_rate", "amount_inr", "fx_rate_date", "fx_source", "booking_channel",
             "cabin_class", "travelled_flag", "trip_classification", "travel_summary",
             "policy_compliance_status", "policy_violation_reason", "approval_status",
-            "rejection_reason", "override_applied", "record_hash", "source_file", "updated_at"
+            "rejection_reason", "override_applied", "record_hash", "source_file", "updated_at",
+            "travel_mode", "dest_state", "local_transit_mode", "cab_allowance_inr", "cab_allowance_local",
+            "hotel_name", "stay_nights", "stay_allowance_inr", "stay_allowance_local", "local_currency"
         ]
         for col in required_cols:
             assert col in row, f"Missing required column in vw_travel: {col}"
-        assert len(row.keys()) == 37, f"Expected exactly 37 columns in vw_travel, got {len(row.keys())}"
+        assert len(row.keys()) == 47, f"Expected exactly 47 columns in vw_travel, got {len(row.keys())}"
     finally:
         session.close()
 
