@@ -3,7 +3,7 @@ import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { 
-  User, DollarSign, Plane, Ticket, Send, Bot, Mail, CheckCircle2, PlusCircle, LayoutDashboard, History, LogOut, ChevronRight, Wallet, PieChart, Copy, Sun, Moon, ShieldCheck, ShieldAlert, Calculator, FileCheck, AlertTriangle, LifeBuoy, Clock, ExternalLink, Trash2, Shield
+  User, DollarSign, Plane, Ticket, Send, Bot, Mail, CheckCircle2, PlusCircle, LayoutDashboard, History, LogOut, ChevronRight, Wallet, PieChart, Copy, Sun, Moon, ShieldCheck, ShieldAlert, Calculator, FileCheck, FileText, AlertTriangle, LifeBuoy, Clock, ExternalLink, Trash2, Shield
 } from 'lucide-react';
 
 export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) => {
@@ -547,10 +547,35 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
           {/* TAB 3: History */}
           {activeTab === 'emp-tickets' && (
             <div className="p-6 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
-              <h4 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <History className="w-5 h-5 text-blue-600" />
-                <span>Personal Travel Booking History & Approval Status</span>
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h4 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <History className="w-5 h-5 text-blue-600" />
+                  <span>Personal Travel Booking History & Approval Status</span>
+                </h4>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const empId = data?.employee_id || 'me';
+                      const res = await axios.get(`/api/employees/${empId}/visitation-report.pdf`, { responseType: 'blob' });
+                      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `Visitation_Report_${empId}.pdf`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      window.URL.revokeObjectURL(url);
+                    } catch (err) {
+                      alert('Failed to download visitation report PDF.');
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer transition-colors"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Download Visitation Report (PDF)</span>
+                </button>
+              </div>
 
               {(!data?.tickets || data.tickets.length === 0) ? (
                 <div className="p-8 text-center bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs">

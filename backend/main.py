@@ -28,7 +28,7 @@ from pipeline.validation import run_end_to_end_pipeline
 from services.auth import (
     authenticate_user, register_user, create_access_token,
     get_current_user, require_role, check_login_rate_limit,
-    delete_user_account
+    delete_user_account, get_powerbi_feed_token, verify_powerbi_feed_token
 )
 from services.telemetry import (
     record_http_request_metric,
@@ -46,6 +46,7 @@ from services.export import (
     generate_csuite_briefing_html,
     generate_executive_audit_package_html,
     generate_executive_audit_package_pdf_bytes,
+    generate_employee_visitation_pdf_bytes,
     generate_pbit_template
 )
 from services.powerbi_service import (
@@ -724,20 +725,129 @@ def get_dashboard_stats(
         for bg in sorted(bg_trips.keys(), key=lambda x: bg_spend[x], reverse=True)
     ]
 
+    emp_rows = session.query(
+        EmployeeMaster.employee_id,
+        EmployeeMaster.employee_name,
+        EmployeeMaster.business_unit,
+        EmployeeMaster.quarterly_allowance_inr,
+    ).filter(EmployeeMaster.is_current == 1).all()
+    emp_meta = {
+        r.employee_id: {
+            "name": r.employee_name,
+            "bu": r.business_unit or "General",
+            "allowance": float(r.quarterly_allowance_inr) if r.quarterly_allowance_inr is not None else None,
+        }
+        for r in emp_rows
+    }
+
     session.close()
 
     mode_agg = {}
     total_cab_inr = 0.0
     total_stay_inr = 0.0
+    emp_trip_totals = {}
+    violations = []
+    rule_counts = {
+        "hotel_cap_breaches": 0,
+        "cab_cap_breaches": 0,
+        "null_allowance_employees": 0,
+        "budget_overrun_employees": 0,
+        "unapproved_flown_legs": 0,
+    }
+    flagged_emp_ids = set()
+
     for t in flown_tickets:
         tm = getattr(t, "travel_mode", None) or "Flight"
         if tm not in mode_agg:
             mode_agg[tm] = {"mode": tm, "trips": set(), "legs": 0, "spend_inr": 0.0}
         mode_agg[tm]["trips"].add(t.trip_id)
         mode_agg[tm]["legs"] += 1
-        mode_agg[tm]["spend_inr"] += float(t.amount_inr or 0.0)
-        total_cab_inr += float(getattr(t, "cab_allowance_inr", 0.0) or 0.0)
-        total_stay_inr += float(getattr(t, "stay_allowance_inr", 0.0) or 0.0)
+        amt_inr = float(t.amount_inr or 0.0)
+        cab_inr = float(getattr(t, "cab_allowance_inr", 0.0) or 0.0)
+        stay_inr = float(getattr(t, "stay_allowance_inr", 0.0) or 0.0)
+        nights = int(getattr(t, "stay_nights", 0) or 0)
+        trip_cost = amt_inr + cab_inr + stay_inr
+
+        mode_agg[tm]["spend_inr"] += amt_inr
+        total_cab_inr += cab_inr
+        total_stay_inr += stay_inr
+        emp_trip_totals[t.employee_id] = emp_trip_totals.get(t.employee_id, 0.0) + trip_cost
+
+        meta = emp_meta.get(t.employee_id, {"name": t.employee_id, "bu": t.business_unit or "General", "allowance": None})
+        is_intl = (t.trip_classification in ("Cross-Border", "Multi-Country"))
+        hotel_cap_per_night = 28000.0 if is_intl else 14000.0
+        cab_cap = 12000.0 if is_intl else 4000.0
+
+        if nights > 0 and (stay_inr / nights) > hotel_cap_per_night:
+            excess = round(stay_inr - (nights * hotel_cap_per_night), 2)
+            rule_counts["hotel_cap_breaches"] += 1
+            flagged_emp_ids.add(t.employee_id)
+            violations.append({
+                "employee_id": t.employee_id,
+                "employee_name": meta["name"],
+                "business_unit": meta["bu"],
+                "ticket_id": t.ticket_id,
+                "rule": "Hotel Cap Breach",
+                "detail": f"₹{round(stay_inr / nights):,}/night ({nights}N) exceeds ₹{int(hotel_cap_per_night):,}/night cap",
+                "exposure_inr": excess,
+            })
+        if cab_inr > cab_cap:
+            excess = round(cab_inr - cab_cap, 2)
+            rule_counts["cab_cap_breaches"] += 1
+            flagged_emp_ids.add(t.employee_id)
+            violations.append({
+                "employee_id": t.employee_id,
+                "employee_name": meta["name"],
+                "business_unit": meta["bu"],
+                "ticket_id": t.ticket_id,
+                "rule": "Cab Cap Breach",
+                "detail": f"₹{round(cab_inr):,} local transit exceeds ₹{int(cab_cap):,} cap",
+                "exposure_inr": excess,
+            })
+        if t.approval_status and t.approval_status not in ("APPROVED",):
+            rule_counts["unapproved_flown_legs"] += 1
+            flagged_emp_ids.add(t.employee_id)
+            violations.append({
+                "employee_id": t.employee_id,
+                "employee_name": meta["name"],
+                "business_unit": meta["bu"],
+                "ticket_id": t.ticket_id,
+                "rule": "Unapproved Flown Leg",
+                "detail": f"Status {t.approval_status} on flown ticket {t.ticket_id}",
+                "exposure_inr": round(trip_cost, 2),
+            })
+
+    for eid, emp_cost in emp_trip_totals.items():
+        meta = emp_meta.get(eid, {"name": eid, "bu": "General", "allowance": None})
+        allowance = meta["allowance"]
+        if allowance is None or allowance <= 0:
+            rule_counts["null_allowance_employees"] += 1
+            flagged_emp_ids.add(eid)
+            violations.append({
+                "employee_id": eid,
+                "employee_name": meta["name"],
+                "business_unit": meta["bu"],
+                "ticket_id": "PROFILE",
+                "rule": "Null Allowance Spend",
+                "detail": f"Unallocated employee spent ₹{round(emp_cost):,} total trip cost",
+                "exposure_inr": round(emp_cost, 2),
+            })
+        elif emp_cost > allowance:
+            excess = round(emp_cost - allowance, 2)
+            rule_counts["budget_overrun_employees"] += 1
+            flagged_emp_ids.add(eid)
+            violations.append({
+                "employee_id": eid,
+                "employee_name": meta["name"],
+                "business_unit": meta["bu"],
+                "ticket_id": "QUARTERLY",
+                "rule": "Quarterly Budget Overrun",
+                "detail": f"Total trip cost ₹{round(emp_cost):,} exceeds ₹{round(allowance):,} allowance",
+                "exposure_inr": excess,
+            })
+
+    violations.sort(key=lambda v: v["exposure_inr"], reverse=True)
+    total_exposure_inr = round(sum(v["exposure_inr"] for v in violations), 2)
 
     by_travel_mode = [
         {"mode": k, "trip_count": len(v["trips"]), "leg_count": v["legs"], "spend_inr": round(v["spend_inr"], 2)}
@@ -765,7 +875,14 @@ def get_dashboard_stats(
         "by_business_unit": by_bu,
         "by_travel_summary": by_summary,
         "by_travel_mode": by_travel_mode,
-        "monthly_trend": monthly_data
+        "monthly_trend": monthly_data,
+        "policy_audit": {
+            "total_violations": len(violations),
+            "flagged_employees_count": len(flagged_emp_ids),
+            "total_exposure_inr": total_exposure_inr,
+            "rule_counts": rule_counts,
+            "top_violations": violations[:8],
+        }
     }
 
 # Dynamic Real Data Health Calculation
@@ -1034,6 +1151,28 @@ def adjust_employee_allowance(req: AdjustAllowanceRequest, current_user: User = 
         "quarterly_allowance_inr": req.quarterly_allowance_inr,
         "message": f"Updated quarterly allowance for {emp.employee_name} to ₹{req.quarterly_allowance_inr:,.2f} INR!"
     }
+
+@app.get("/api/employees/{employee_id}/visitation-report.pdf")
+def download_employee_visitation_pdf(employee_id: str, current_user: User = Depends(get_current_user)):
+    target_id = employee_id
+    if employee_id == "me" or current_user.role == "employee":
+        if current_user.employee_id:
+            target_id = current_user.employee_id
+        else:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Employee profile not linked.")
+    try:
+        pdf_bytes = generate_employee_visitation_pdf_bytes(target_id)
+    except ValueError as ve:
+        raise HTTPException(status_code=404, detail=str(ve))
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="Visitation_Report_{target_id}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
 
 @app.get("/api/employees/{employee_id}")
 def get_employee_detail(employee_id: str, current_user: User = Depends(get_current_user)):
@@ -1729,14 +1868,17 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
 
 @app.get("/api/powerbi/pbit")
 @app.get("/api/powerbi/download")
-def download_pbit(current_user: User = Depends(get_current_user)):
+def download_pbit(request: Request, current_user: User = Depends(get_current_user)):
     try:
         import sys
         powerbi_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi"))
         if powerbi_dir not in sys.path:
             sys.path.insert(0, powerbi_dir)
         from build_pbit import build_powerbi_pbit
-        pbit_path = build_powerbi_pbit()
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
+        live_feed_url = f"{proto}://{host}/api/powerbi/live-feed.csv"
+        pbit_path = build_powerbi_pbit(live_feed_url=live_feed_url, feed_token=get_powerbi_feed_token())
     except Exception as e:
         try:
             pbit_path = generate_pbit_template()
@@ -1804,6 +1946,46 @@ def download_fabric_project():
         media_type="application/zip",
         filename="Corporate_Travel_Analytics_Fabric_Project.zip"
     )
+
+@app.get("/api/powerbi/live-feed.csv")
+def powerbi_live_csv_feed(
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+):
+    authorized = verify_powerbi_feed_token(token)
+    if not authorized and authorization and authorization.startswith("Bearer "):
+        try:
+            get_current_user(authorization=authorization)
+            authorized = True
+        except Exception:
+            authorized = False
+    if not authorized:
+        raise HTTPException(status_code=401, detail="Invalid or missing Power BI feed token")
+
+    session = SessionLocal()
+    try:
+        res = session.execute(text("SELECT * FROM vw_travel ORDER BY travel_date DESC, ticket_id DESC"))
+        col_names = list(res.keys())
+        rows = res.fetchall()
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(col_names)
+        for row in rows:
+            writer.writerow([
+                v.isoformat() if isinstance(v, (datetime.date, datetime.datetime)) else v
+                for v in row
+            ])
+        return Response(
+            content=buf.getvalue().encode("utf-8"),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'inline; filename="vw_travel.csv"',
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
+        )
+    finally:
+        session.close()
+
 
 @app.get("/api/powerbi/feed")
 def powerbi_live_feed(current_user: User = Depends(get_current_user)):

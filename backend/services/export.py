@@ -1991,3 +1991,181 @@ def generate_executive_audit_package_pdf_bytes() -> bytes:
     finally:
         session.close()
 
+
+def generate_employee_visitation_pdf_bytes(employee_id: str) -> bytes:
+    """
+    Generates a single-employee 2026 Visitation & Expense Dossier PDF using ReportLab.
+    Includes profile, countries/states visited, transit modes, city cab & hotel stay allowances
+    in INR and local currency, and total end-to-end trip cost.
+    """
+    from reportlab.lib.pagesizes import letter, landscape
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib import colors
+
+    session = SessionLocal()
+    try:
+        emp = (
+            session.query(EmployeeMaster)
+            .filter_by(employee_id=employee_id)
+            .order_by(EmployeeMaster.is_current.desc())
+            .first()
+        )
+        if not emp:
+            raise ValueError(f"Employee '{employee_id}' not found")
+
+        tickets = (
+            session.query(FactTravelTicket)
+            .filter_by(employee_id=employee_id)
+            .order_by(FactTravelTicket.travel_date.desc(), FactTravelTicket.ticket_id.desc())
+            .all()
+        )
+        flown = [t for t in tickets if t.travelled_flag == "Y"]
+        ticket_spend = sum(float(t.amount_inr or 0.0) for t in flown)
+        cab_spend = sum(float(getattr(t, "cab_allowance_inr", 0.0) or 0.0) for t in flown)
+        stay_spend = sum(float(getattr(t, "stay_allowance_inr", 0.0) or 0.0) for t in flown)
+        total_trip_cost = ticket_spend + cab_spend + stay_spend
+
+        allowance = float(emp.quarterly_allowance_inr) if emp.quarterly_allowance_inr is not None else None
+        states_visited = sorted({(getattr(t, "dest_state", None) or t.dest_country) for t in flown if t.dest_country})
+        countries_visited = sorted({t.dest_country for t in flown if t.dest_country})
+        modes_used = sorted({(getattr(t, "travel_mode", None) or "Flight") for t in flown})
+
+        now_ist = datetime.datetime.now(IST_TZ)
+        time_str = now_ist.strftime("%d %B %Y, %I:%M %p IST")
+
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=landscape(letter),
+            leftMargin=30,
+            rightMargin=30,
+            topMargin=30,
+            bottomMargin=30,
+        )
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            "VisTitle",
+            parent=styles["Heading1"],
+            fontSize=16,
+            leading=20,
+            textColor=colors.HexColor("#0f172a"),
+            fontName="Helvetica-Bold",
+        )
+        sub_style = ParagraphStyle(
+            "VisSub",
+            parent=styles["Normal"],
+            fontSize=9,
+            leading=12,
+            textColor=colors.HexColor("#475569"),
+        )
+        sec_style = ParagraphStyle(
+            "VisSec",
+            parent=styles["Heading2"],
+            fontSize=11,
+            leading=14,
+            textColor=colors.HexColor("#1e3a8a"),
+            fontName="Helvetica-Bold",
+        )
+        cell_style = ParagraphStyle("VisCell", parent=styles["Normal"], fontSize=7.5, leading=9.5)
+
+        elements = [
+            Paragraph(f"Employee Travel & Visitation Dossier — {emp.employee_name} ({emp.employee_id})", title_style),
+            Paragraph(
+                f"Division: {emp.business_unit} | Dept: {emp.department} | Designation: {emp.designation} | Base: {emp.location} | Generated: {time_str}",
+                sub_style,
+            ),
+            Spacer(1, 10),
+        ]
+
+        allowance_str = f"INR {allowance:,.2f}" if allowance is not None else "NULL (Unallocated)"
+        variance_str = f"INR {(allowance - total_trip_cost):,.2f}" if allowance is not None else "N/A"
+        kpi_data = [
+            ["Quarterly Allowance", "Ticket Spend (Flown)", "City Cab Allowance", "Hotel Stay Allowance", "Total End-to-End Cost", "Budget Variance"],
+            [
+                allowance_str,
+                f"INR {ticket_spend:,.2f}",
+                f"INR {cab_spend:,.2f}",
+                f"INR {stay_spend:,.2f}",
+                f"INR {total_trip_cost:,.2f}",
+                variance_str,
+            ],
+        ]
+        kpi_table = Table(kpi_data, colWidths=[122, 122, 118, 122, 126, 122])
+        kpi_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 8),
+            ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 1), (-1, 1), 8.5),
+            ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#f8fafc")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        elements.append(kpi_table)
+        elements.append(Spacer(1, 8))
+
+        elements.append(
+            Paragraph(
+                f"<b>Countries Visited ({len(countries_visited)}):</b> {', '.join(countries_visited) or 'None'} &nbsp;&nbsp;|&nbsp;&nbsp; "
+                f"<b>States / Regions ({len(states_visited)}):</b> {', '.join(states_visited) or 'None'} &nbsp;&nbsp;|&nbsp;&nbsp; "
+                f"<b>Transit Modes:</b> {', '.join(modes_used) or 'None'}",
+                sub_style,
+            )
+        )
+        elements.append(Spacer(1, 10))
+        elements.append(Paragraph(f"Trip-by-Trip Visitation & Allowance Breakdown ({len(tickets)} Bookings)", sec_style))
+        elements.append(Spacer(1, 4))
+
+        trip_rows = [[
+            "Ticket & Mode", "Date", "Route & State", "City Cab (INR / Local)",
+            "Hotel & Stay (INR / Local)", "Approval", "Ticket (INR)", "Total Trip (INR)"
+        ]]
+        for t in tickets:
+            mode = getattr(t, "travel_mode", None) or "Flight"
+            state = getattr(t, "dest_state", None) or t.dest_country
+            local_curr = getattr(t, "local_currency", None) or t.currency or "INR"
+            cab_inr = float(getattr(t, "cab_allowance_inr", 0.0) or 0.0)
+            cab_loc = float(getattr(t, "cab_allowance_local", 0.0) or 0.0)
+            stay_inr = float(getattr(t, "stay_allowance_inr", 0.0) or 0.0)
+            stay_loc = float(getattr(t, "stay_allowance_local", 0.0) or 0.0)
+            nights = int(getattr(t, "stay_nights", 0) or 0)
+            hotel = getattr(t, "hotel_name", None) or f"Executive Suites {t.dest_city}"
+            transit = getattr(t, "local_transit_mode", None) or "Corporate Cab"
+            amt = float(t.amount_inr or 0.0)
+            tot = amt + cab_inr + stay_inr
+
+            trip_rows.append([
+                Paragraph(f"<b>{t.ticket_id}</b><br/>{mode} ({t.cabin_class})", cell_style),
+                Paragraph(f"{t.travel_date}<br/>({t.travelled_flag})", cell_style),
+                Paragraph(f"{t.origin_city} -> {t.dest_city}, {t.dest_country}<br/>State: {state} ({t.trip_classification})", cell_style),
+                Paragraph(f"{transit}<br/>INR {cab_inr:,.0f} ({local_curr} {cab_loc:,.0f})", cell_style),
+                Paragraph(f"{hotel} ({nights}N)<br/>INR {stay_inr:,.0f} ({local_curr} {stay_loc:,.0f})", cell_style),
+                Paragraph(f"{t.approval_status or 'APPROVED'}", cell_style),
+                Paragraph(f"{amt:,.0f}", cell_style),
+                Paragraph(f"<b>{tot:,.0f}</b>", cell_style),
+            ])
+
+        trip_table = Table(trip_rows, colWidths=[82, 54, 152, 108, 146, 62, 62, 66], repeatRows=1)
+        trip_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 7.5),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ALIGN", (6, 1), (7, -1), "RIGHT"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        elements.append(trip_table)
+
+        doc.build(elements)
+        return buf.getvalue()
+    finally:
+        session.close()
+

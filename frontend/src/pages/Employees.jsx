@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Search, UserPlus, Trash2, Eye, Upload, CheckCircle2, AlertCircle, FileSpreadsheet, User, ShieldAlert, Filter, Layers, Users } from 'lucide-react';
+import { Search, UserPlus, Trash2, Eye, Upload, CheckCircle2, AlertCircle, FileSpreadsheet, FileText, User, ShieldAlert, Filter, Layers, Users } from 'lucide-react';
 import { EmployeeDetailModal } from '../components/EmployeeDetailModal';
 import { TableSkeleton } from '../components/LoadingSkeleton';
 import { ErrorAlert } from '../components/ErrorAlert';
@@ -309,6 +309,28 @@ export const Employees = () => {
                         title="View Full Profile"
                       >
                         <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await axios.get(`/api/employees/${e.employee_id}/visitation-report.pdf`, { responseType: 'blob' });
+                            const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `Visitation_Report_${e.employee_id}.pdf`;
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                            window.URL.revokeObjectURL(url);
+                          } catch (err) {
+                            alert('Failed to download visitation report PDF.');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 cursor-pointer"
+                        title="Download Employee Visitation Report (PDF)"
+                      >
+                        <FileText className="w-4 h-4" />
                       </button>
                       <button
                         type="button"

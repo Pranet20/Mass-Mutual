@@ -7,7 +7,7 @@ import base64
 import sqlite3
 import csv
 
-def build_powerbi_pbit():
+def build_powerbi_pbit(live_feed_url=None, feed_token=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
     src_pbix = os.path.join(base_dir, "Corporate_Travel_Analytics.pbix")
     out_pbit = os.path.join(base_dir, "Corporate_Travel_Analytics.pbit")
@@ -84,10 +84,22 @@ def build_powerbi_pbit():
         diagram_layout = z.read("DiagramLayout")
         static_theme = z.read("Report/StaticResources/SharedResources/BaseThemes/Fluent2-CY26SU08.json")
 
-    m_query_lines = [
-        "let",
-        f"    EmbeddedData = Binary.Decompress(Binary.FromText(\"{b64_deflate}\", BinaryEncoding.Base64), Compression.Deflate),",
-        "    Source = Csv.Document(EmbeddedData, [Delimiter=\",\", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),",
+    if live_feed_url and feed_token:
+        m_query_lines = [
+            "let",
+            f"    EmbeddedData = Binary.Decompress(Binary.FromText(\"{b64_deflate}\", BinaryEncoding.Base64), Compression.Deflate),",
+            f"    LiveResponse = try Web.Contents(\"{live_feed_url}\", [Query=[token=\"{feed_token}\"]]) otherwise null,",
+            "    SourceData = if LiveResponse <> null and Binary.Length(LiveResponse) > 0 then LiveResponse else EmbeddedData,",
+            "    Source = Csv.Document(SourceData, [Delimiter=\",\", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),",
+        ]
+    else:
+        m_query_lines = [
+            "let",
+            f"    EmbeddedData = Binary.Decompress(Binary.FromText(\"{b64_deflate}\", BinaryEncoding.Base64), Compression.Deflate),",
+            "    Source = Csv.Document(EmbeddedData, [Delimiter=\",\", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),",
+        ]
+
+    m_query_lines.extend([
         "    #\"Promoted Headers\" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),",
         "    #\"Changed Type\" = Table.TransformColumnTypes(#\"Promoted Headers\",{",
         "        {\"ticket_id\", type text}, {\"trip_id\", type text}, {\"batch_id\", type text}, {\"employee_id\", type text},",
@@ -108,7 +120,7 @@ def build_powerbi_pbit():
         "    })",
         "in",
         "    #\"Changed Type\""
-    ]
+    ])
 
     columns_def = [
         {"name": "ticket_id", "dataType": "string", "sourceColumn": "ticket_id"},

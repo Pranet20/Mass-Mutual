@@ -1,5 +1,6 @@
 import os
 import hashlib
+import hmac
 import jwt
 import datetime
 import time
@@ -200,3 +201,14 @@ def delete_user_account(email: str, password: str) -> tuple:
     session.commit()
     session.close()
     return True, "Your account has been deleted and employee PII anonymized successfully."
+
+
+def get_powerbi_feed_token() -> str:
+    """Deterministic HMAC token for Power BI Desktop one-click Web.Contents refresh."""
+    return hmac.new(SECRET_KEY.encode("utf-8"), b"powerbi-live-feed-v1", hashlib.sha256).hexdigest()[:32]
+
+
+def verify_powerbi_feed_token(token: Optional[str]) -> bool:
+    if not token:
+        return False
+    return hmac.compare_digest(str(token).strip(), get_powerbi_feed_token())
