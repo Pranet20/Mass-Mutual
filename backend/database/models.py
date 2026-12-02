@@ -7,7 +7,11 @@ def get_utc_now():
     return datetime.datetime.now(datetime.timezone.utc)
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "travel_analytics.db")
-DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{DB_PATH}")
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{DB_PATH}").strip()
+if DATABASE_URL.startswith("psql "):
+    DATABASE_URL = DATABASE_URL[5:].strip().strip("'\"")
+else:
+    DATABASE_URL = DATABASE_URL.strip("'\"")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
@@ -19,9 +23,9 @@ engine_kwargs = {
 }
 if not is_sqlite:
     engine_kwargs.update({
-        "pool_size": 10,
-        "max_overflow": 20,
-        "pool_recycle": 1800,
+        "pool_size": 5,
+        "max_overflow": 10,
+        "pool_recycle": 300,
     })
 
 engine = create_engine(DATABASE_URL, **engine_kwargs)
