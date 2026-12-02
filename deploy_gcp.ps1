@@ -10,14 +10,20 @@ param(
 
 Write-Host "1. Setting GCP Project to $ProjectId..." -ForegroundColor Cyan
 gcloud config set project $ProjectId
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "2. Enabling Cloud Run, Cloud Build, and Cloud SQL Admin APIs..." -ForegroundColor Cyan
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com sqladmin.googleapis.com
+Write-Host "2. Enabling Cloud Run, Cloud Build, Artifact Registry, and Cloud SQL Admin APIs..." -ForegroundColor Cyan
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com sqladmin.googleapis.com
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "ERROR: Could not enable GCP APIs. Ensure Billing is linked/enabled on project '$ProjectId'." -ForegroundColor Red
+    exit 1
+}
 
 Write-Host "3. Ensuring Cloud SQL PostgreSQL 16 instance '$InstanceName' exists..." -ForegroundColor Cyan
 $existingSql = gcloud sql instances list --filter="name=$InstanceName" --format="value(name)" 2>$null
 if (-not $existingSql) {
-    gcloud sql instances create $InstanceName --database-version=POSTGRES_16 --tier=db-f1-micro --region=$Region
+    gcloud sql instances create $InstanceName --database-version=POSTGRES_16 --edition=ENTERPRISE --tier=db-f1-micro --region=$Region
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     gcloud sql databases create $DbName --instance=$InstanceName
     gcloud sql users create $DbUser --instance=$InstanceName --password=$DbPassword
 }
