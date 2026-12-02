@@ -71,11 +71,6 @@ def ensure_database_populated(session):
                 generate_all_data()
             if os.path.exists(raw_csv):
                 run_end_to_end_pipeline(raw_csv, force_reprocess=True)
-            root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-            for batch_file in ["Test_Dataset_Batch_1_Q3_2026.csv", "Test_Dataset_Batch_2_Q4_2026.csv"]:
-                batch_path = os.path.join(root_dir, batch_file)
-                if os.path.exists(batch_path):
-                    run_end_to_end_pipeline(batch_path, force_reprocess=True)
         session.commit()
     except Exception as e:
         print(f"[AUTO-POPULATE NOTICE] {e}")
@@ -862,6 +857,12 @@ def upload_employee_csv(file: UploadFile = File(...), current_user: User = Depen
     raw_bytes = validate_uploaded_csv(file, max_size_mb=10)
     contents = raw_bytes.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(contents))
+    fieldnames = set(reader.fieldnames or [])
+    if "ticket_id" in fieldnames and "quarterly_allowance_inr" not in fieldnames:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file appears to be a travel ticket CSV (contains 'ticket_id' without 'quarterly_allowance_inr'). Please upload ticket CSVs on the Pipeline page."
+        )
     
     session = SessionLocal()
     upserted_count = 0
@@ -871,17 +872,21 @@ def upload_employee_csv(file: UploadFile = File(...), current_user: User = Depen
         emp_id = (row.get("employee_id") or "").strip()
         if not emp_id:
             continue
-            
-        emp_name = (row.get("employee_name") or f"Employee {emp_id}").strip()
-        email = (row.get("email") or f"{emp_id.lower()}@travelintelligence.com").strip()
-        bu = (row.get("business_unit") or "Global Technology").strip()
-        dept = (row.get("department") or "Engineering").strip()
-        designation = (row.get("designation") or "Specialist").strip()
-        location = (row.get("location") or "Bengaluru").strip()
-        raw_allowance = row.get("quarterly_allowance_inr")
-        allowance = float(raw_allowance) if raw_allowance and raw_allowance.strip() != "" else None
 
         existing = session.query(EmployeeMaster).filter_by(employee_id=emp_id, is_current=1).first()
+        emp_name = (row.get("employee_name") or (existing.employee_name if existing else f"Employee {emp_id}")).strip()
+        email = (row.get("email") or (existing.email if existing else f"{emp_id.lower()}@travelintelligence.com")).strip()
+        bu = (row.get("business_unit") or (existing.business_unit if existing else "Global Technology")).strip()
+        dept = (row.get("department") or (existing.department if existing else "Engineering")).strip()
+        designation = (row.get("designation") or (existing.designation if existing else "Specialist")).strip()
+        location = (row.get("location") or (existing.location if existing else "Bengaluru")).strip()
+
+        if "quarterly_allowance_inr" in fieldnames:
+            raw_allowance = row.get("quarterly_allowance_inr")
+            allowance = float(raw_allowance) if raw_allowance and raw_allowance.strip() != "" else None
+        else:
+            allowance = existing.quarterly_allowance_inr if existing else None
+
         if existing:
             existing.employee_name = emp_name
             existing.email = email
@@ -1642,21 +1647,29 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
 @app.get("/api/powerbi/download")
 def download_pbit(current_user: User = Depends(get_current_user)):
     try:
-        pbit_path = generate_pbit_template()
+        import sys
+        powerbi_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi"))
+        if powerbi_dir not in sys.path:
+            sys.path.insert(0, powerbi_dir)
+        from build_pbit import build_powerbi_pbit
+        pbit_path = build_powerbi_pbit()
     except Exception as e:
-        pbit_candidates = [
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbit")),
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbit")),
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Corporate_Travel_Analytics.pbit")),
-            "/app/powerbi/Corporate_Travel_Analytics.pbit"
-        ]
-        pbit_path = None
-        for p in pbit_candidates:
-            if os.path.exists(p) and os.path.getsize(p) > 0:
-                pbit_path = p
-                break
-        if not pbit_path:
-            raise HTTPException(status_code=500, detail=f"Error generating Power BI template: {e}")
+        try:
+            pbit_path = generate_pbit_template()
+        except Exception as e2:
+            pbit_candidates = [
+                os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbit")),
+                os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbit")),
+                os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Corporate_Travel_Analytics.pbit")),
+                "/app/powerbi/Corporate_Travel_Analytics.pbit"
+            ]
+            pbit_path = None
+            for p in pbit_candidates:
+                if os.path.exists(p) and os.path.getsize(p) > 0:
+                    pbit_path = p
+                    break
+            if not pbit_path:
+                raise HTTPException(status_code=500, detail=f"Error generating Power BI template: {e}; fallback: {e2}")
         
     return FileResponse(
         pbit_path,

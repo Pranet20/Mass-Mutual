@@ -25,7 +25,31 @@ def build_powerbi_pbit():
             db_path = cand
             break
 
-    if db_path:
+    wrote_csv = False
+    try:
+        import sys
+        backend_dir = os.path.abspath(os.path.join(base_dir, "..", "backend"))
+        if backend_dir not in sys.path:
+            sys.path.insert(0, backend_dir)
+        from database.models import SessionLocal
+        from sqlalchemy import text
+        session = SessionLocal()
+        try:
+            res = session.execute(text("SELECT * FROM vw_travel ORDER BY travel_date DESC, ticket_id DESC"))
+            col_names = list(res.keys())
+            rows = res.fetchall()
+            for target_csv in (csv_path, live_csv_path):
+                with open(target_csv, "w", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    w.writerow(col_names)
+                    w.writerows(rows)
+            wrote_csv = True
+        finally:
+            session.close()
+    except Exception as e:
+        print(f"SQLAlchemy query notice: {e}")
+
+    if not wrote_csv and db_path:
         try:
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()

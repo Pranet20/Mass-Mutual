@@ -71,7 +71,7 @@ export const Forecasting = () => {
       const start = new Date(fromDate);
       const end = new Date(toDate);
       const diffTime = Math.abs(end - start);
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
       const yearFraction = Math.min(1.0, Math.max(0.1, diffDays / 365.0));
       factor = factor * yearFraction;
     }

@@ -37,6 +37,13 @@ export const PowerBI = () => {
     setTimeout(() => setRefreshToast(''), 4000);
   };
 
+  const handleDownloadDynamicPBIT = () => {
+    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+    setRefreshToast('Generating & downloading Live Dynamic Power BI Report (.pbit) synced with current dataset...');
+    window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
+    setTimeout(() => setRefreshToast(''), 4000);
+  };
+
   const handleDownloadCSuiteMemo = () => {
     window.open('/api/reports/briefing-html', '_blank');
   };
@@ -182,12 +189,22 @@ export const PowerBI = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={handleDownloadPBIX}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-            title="Download All-in-One Power BI Report (.pbix) with real data & visuals pre-loaded"
+            onClick={handleDownloadDynamicPBIT}
+            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+            title="Dynamically generates a 5-page Power BI report (.pbit) from the live active dataset in vw_travel"
           >
             <Download className="w-4 h-4 text-slate-950" />
-            <span>Download Power BI Report (.pbix)</span>
+            <span>Download Live Power BI (.pbit)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPBIX}
+            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+            title="Download Pre-Cached Power BI Report (.pbix)"
+          >
+            <Download className="w-4 h-4 text-slate-950" />
+            <span>Download Pre-Cached (.pbix)</span>
           </button>
 
           <button

@@ -38,10 +38,12 @@ def generate_executive_audit_package_html() -> str:
     # --- 1. CORE AGGREGATIONS FOR PAGE 1 (EXECUTIVE SUMMARY) ---
     total_tickets = session.query(func.count(FactTravelTicket.ticket_id)).scalar() or 0
     flown_tickets_count = session.query(func.count(FactTravelTicket.ticket_id)).filter(FactTravelTicket.travelled_flag == 'Y').scalar() or 0
+    flown_distinct_trips = session.query(func.count(func.distinct(FactTravelTicket.trip_id))).filter(FactTravelTicket.travelled_flag == 'Y').scalar() or 0
     cancelled_count = session.query(func.count(FactTravelTicket.ticket_id)).filter(FactTravelTicket.travelled_flag == 'N').scalar() or 0
     total_spend_inr = float(session.query(func.sum(FactTravelTicket.amount_inr)).filter(FactTravelTicket.travelled_flag == 'Y').scalar() or 0.0)
     total_ingested_spend_inr = float(session.query(func.sum(FactTravelTicket.amount_inr)).scalar() or 0.0)
     avg_fare_inr = (total_spend_inr / flown_tickets_count) if flown_tickets_count > 0 else 0.0
+    avg_spend_per_trip_inr = (total_spend_inr / flown_distinct_trips) if flown_distinct_trips > 0 else 0.0
     
     cross_border_count = session.query(func.count(FactTravelTicket.ticket_id)).filter(
         FactTravelTicket.travelled_flag == 'Y',
@@ -812,12 +814,12 @@ def generate_executive_audit_package_html() -> str:
                     </div>
 
                     <div class="kpi-card">
-                        <div class="kpi-label">Active Flown Trips</div>
-                        <div class="kpi-val" style="color: #059669;">{flown_tickets_count}</div>
+                        <div class="kpi-label">Flown Trips ({flown_tickets_count} Legs)</div>
+                        <div class="kpi-val" style="color: #059669;">{flown_distinct_trips}</div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-label">Avg Fare / Trip</div>
-                        <div class="kpi-val" style="color: #0284c7;">₹{avg_fare_inr:,.2f}</div>
+                        <div class="kpi-label">Avg Spend / Flown Trip</div>
+                        <div class="kpi-val" style="color: #0284c7;">₹{avg_spend_per_trip_inr:,.2f}</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Policy Compliance</div>
