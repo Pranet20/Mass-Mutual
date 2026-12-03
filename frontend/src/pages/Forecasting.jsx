@@ -10,14 +10,17 @@ export const Forecasting = () => {
   const { theme } = useTheme();
   const currentYear = new Date().getFullYear();
   const currentQuarter = Math.floor(new Date().getMonth() / 3) + 1;
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  // Strict Future-Only Controls (defaults to next full year Q1-Q4)
-  const [targetYear, setTargetYear] = useState(currentYear + 1);
+  // Strict Future-Only Controls: starts on currentYear (2026), with future-only date range beside it
+  const [targetYear, setTargetYear] = useState(currentYear);
   const [quarterFilter, setQuarterFilter] = useState('ALL');
+  const [fromDate, setFromDate] = useState(todayIso);
+  const [toDate, setToDate] = useState(`${currentYear}-12-31`);
   const [policyShiftPct, setPolicyShiftPct] = useState(18);
   const [reclaimPct, setReclaimPct] = useState(85);
 
@@ -79,7 +82,10 @@ export const Forecasting = () => {
   };
 
   useEffect(() => {
-    // Guard against selecting a past quarter when switching back to currentYear
+    // Keep date range strictly within current/future bounds (no past years or past dates)
+    const minBound = targetYear === currentYear ? todayIso : `${targetYear}-01-01`;
+    const maxBound = `${targetYear}-12-31`;
+
     if (targetYear === currentYear && quarterFilter !== 'ALL') {
       const qNum = parseInt(quarterFilter.replace('Q', ''), 10);
       if (qNum < currentQuarter) {
@@ -87,6 +93,22 @@ export const Forecasting = () => {
         return;
       }
     }
+
+    if (quarterFilter === 'ALL') {
+      setFromDate(minBound);
+      setToDate(maxBound);
+    } else {
+      const qRanges = {
+        Q1: [`${targetYear}-01-01`, `${targetYear}-03-31`],
+        Q2: [`${targetYear}-04-01`, `${targetYear}-06-30`],
+        Q3: [`${targetYear}-07-01`, `${targetYear}-09-30`],
+        Q4: [`${targetYear}-10-01`, `${targetYear}-12-31`],
+      };
+      const [qStart, qEnd] = qRanges[quarterFilter] || [minBound, maxBound];
+      setFromDate(qStart < minBound ? minBound : qStart);
+      setToDate(qEnd);
+    }
+
     fetchForecast(targetYear, quarterFilter, policyShiftPct);
   }, [targetYear, quarterFilter, policyShiftPct]);
 
@@ -133,7 +155,7 @@ export const Forecasting = () => {
   }
 
   const pq = data?.projected_quarters_inr || { Q1: 0, Q2: 0, Q3: 0, Q4: 0 };
-  const selectedProjectedTotal =
+  const baseProjectedTotal =
     quarterFilter === 'ALL'
       ? targetYear === currentYear
         ? ['Q1', 'Q2', 'Q3', 'Q4']
@@ -142,6 +164,24 @@ export const Forecasting = () => {
         : data?.projected_annual_gross_inr || 0
       : pq[quarterFilter] || 0;
 
+  // Scale by selected future date window within the quarter/year
+  const minDateBound = targetYear === currentYear ? todayIso : `${targetYear}-01-01`;
+  const maxDateBound = `${targetYear}-12-31`;
+  let dateScale = 1.0;
+  if (fromDate && toDate && toDate >= fromDate) {
+    const d1 = new Date(fromDate);
+    const d2 = new Date(toDate);
+    const selectedDays = Math.floor((d2 - d1) / (1000 * 60 * 60 * 24)) + 1;
+    const expectedFullDays =
+      quarterFilter === 'ALL'
+        ? targetYear === currentYear
+          ? Math.max(1, Math.floor((new Date(maxDateBound) - new Date(minDateBound)) / (1000 * 60 * 60 * 24)) + 1)
+          : 365
+        : 91;
+    dateScale = Math.min(1.0, Math.max(0.05, selectedDays / expectedFullDays));
+  }
+
+  const selectedProjectedTotal = Math.round(baseProjectedTotal * dateScale);
   const grossAnnual = data?.projected_annual_gross_inr || 1;
   const netRatio = (data?.projected_annual_net_inr || grossAnnual) / grossAnnual;
   const selectedNetTotal = Math.round(selectedProjectedTotal * netRatio);
@@ -206,6 +246,34 @@ export const Forecasting = () => {
               ))}
             </select>
           </div>
+
+          {/* Future-Only Date Range Picker (prevents previous years / past dates) */}
+          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-700 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600">
+            <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <input
+              type="date"
+              min={minDateBound}
+              max={maxDateBound}
+              value={fromDate}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v && v >= minDateBound) setFromDate(v);
+              }}
+              className="bg-slate-100 dark:bg-slate-700 text-slate-900 dark:text-white font-bold focus:outline-none cursor-pointer"
+            />
+            <span className="text-slate-400">to</span>
+            <input
+              type="date"
+              min={fromDate || minDateBound}
+              max={maxDateBound}
+              value={toDate}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v && v >= (fromDate || minDateBound)) setToDate(v);
+              }}
+              className="bg-slate-100 dark:bg-slate-700 text-slate-900 dark:text-white font-bold focus:outline-none cursor-pointer"
+            />
+          </div>
         </div>
       </div>
 
@@ -261,17 +329,25 @@ export const Forecasting = () => {
               Quarterly projections computed from your live dataset's Business Unit share &amp; seasonal weights (Q1: {data?.seasonal_weights_pct?.Q1}%, Q2: {data?.seasonal_weights_pct?.Q2}%, Q3: {data?.seasonal_weights_pct?.Q3}%, Q4: {data?.seasonal_weights_pct?.Q4}%)
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono">
             {chartQuarters.map((q) => (
               <span key={q} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold">
-                {q} {targetYear}: ₹{Math.round(pq[q] || 0).toLocaleString('en-IN')}
+                {q} {targetYear}: ₹{Math.round((pq[q] || 0) * dateScale).toLocaleString('en-IN')}
               </span>
             ))}
           </div>
         </div>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data?.by_business_unit || []}>
+            <BarChart
+              data={(data?.by_business_unit || []).map((b) => ({
+                ...b,
+                q1_projected_inr: Math.round((b.q1_projected_inr || 0) * dateScale),
+                q2_projected_inr: Math.round((b.q2_projected_inr || 0) * dateScale),
+                q3_projected_inr: Math.round((b.q3_projected_inr || 0) * dateScale),
+                q4_projected_inr: Math.round((b.q4_projected_inr || 0) * dateScale),
+              }))}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
               <XAxis dataKey="business_unit" stroke={textColor} fontSize={12} />
               <YAxis stroke={textColor} fontSize={12} tickFormatter={(v) => `₹${Math.round(v / 1000)}k`} />
