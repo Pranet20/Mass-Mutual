@@ -16,6 +16,10 @@ if not SECRET_KEY:
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = int(os.environ.get("ACCESS_TOKEN_EXPIRE_HOURS", "72"))
 
+# Short-lived in-memory user cache to avoid a DB round-trip per request
+_USER_CACHE = {}
+_USER_CACHE_TTL = 60
+
 # In-memory sliding window rate limiter for login attempts: ip -> list of timestamps
 LOGIN_ATTEMPTS = {}
 RATE_LIMIT_MAX_ATTEMPTS = 15
@@ -92,13 +96,21 @@ def get_current_user(
     if not email:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token payload missing subject.")
     
+    now = time.time()
+    cached = _USER_CACHE.get(email)
+    if cached and (now - cached[1]) < _USER_CACHE_TTL:
+        return cached[0]
+
     session = SessionLocal()
     user = session.query(User).filter_by(email=email).first()
+    if user:
+        session.expunge(user)
     session.close()
     
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
-    
+
+    _USER_CACHE[email] = (user, now)
     return user
 
 
@@ -197,6 +209,7 @@ def delete_user_account(email: str, password: str) -> tuple:
             emp.designation = "Deactivated"
             emp.is_current = 0
             
+    _USER_CACHE.pop(email.strip(), None)
     session.delete(user)
     session.commit()
     session.close()

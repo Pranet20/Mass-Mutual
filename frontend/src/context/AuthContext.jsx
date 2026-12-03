@@ -3,6 +3,32 @@ import axios from 'axios';
 
 const AuthContext = createContext();
 
+const CACHEABLE_GET_PREFIXES = [
+  '/api/dashboard/stats',
+  '/api/employees',
+  '/api/pipeline/audit',
+  '/api/pipeline/datasets',
+  '/api/pipeline/quarantine',
+  '/api/pipeline/overrides',
+  '/api/forecasting',
+  '/api/powerbi/analytics'
+];
+const apiCache = new Map();
+const CACHE_TTL_MS = 60000;
+
+const getCacheKey = (config) => {
+  const url = config.url || '';
+  const params = config.params ? JSON.stringify(config.params) : '';
+  return `${url}?${params}`;
+};
+
+const isCacheableGet = (config) => {
+  const method = (config.method || 'get').toLowerCase();
+  if (method !== 'get' || config.responseType === 'blob') return false;
+  const url = config.url || '';
+  return CACHEABLE_GET_PREFIXES.some((p) => url.startsWith(p));
+};
+
 export const AuthProvider = ({ children }) => {
   // Initialize user from localStorage if previously authenticated session exists
   const [user, setUser] = useState(() => {
@@ -81,13 +107,36 @@ export const AuthProvider = ({ children }) => {
       if (activeToken) {
         config.headers.Authorization = `Bearer ${activeToken}`;
       }
+      const method = (config.method || 'get').toLowerCase();
+      const url = config.url || '';
+      if (method !== 'get' && !url.startsWith('/api/auth/refresh') && !url.startsWith('/api/analytics/')) {
+        apiCache.clear();
+      } else if (isCacheableGet(config) && !config.__bypassCache) {
+        const key = getCacheKey(config);
+        const cached = apiCache.get(key);
+        if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+          config.adapter = () => Promise.resolve({
+            data: cached.data,
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            config,
+            request: {}
+          });
+        }
+      }
       return config;
     }, (error) => {
       return Promise.reject(error);
     });
 
     const resInterceptor = axios.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        if (response?.config && isCacheableGet(response.config) && response.status === 200) {
+          apiCache.set(getCacheKey(response.config), { data: response.data, ts: Date.now() });
+        }
+        return response;
+      },
       async (error) => {
         const config = error.config || {};
         const status = error.response?.status;
@@ -97,6 +146,7 @@ export const AuthProvider = ({ children }) => {
           return axios(config);
         }
         if (status === 401) {
+          apiCache.clear();
           localStorage.removeItem('access_token');
           localStorage.removeItem('token');
           localStorage.removeItem('user');
@@ -114,6 +164,20 @@ export const AuthProvider = ({ children }) => {
       axios.interceptors.response.eject(resInterceptor);
     };
   }, []);
+
+  // Warm secondary tabs in background after initial Dashboard render for instant tab switching
+  useEffect(() => {
+    if (!user || (user.role !== 'manager' && user.role !== 'admin')) return;
+    const timer = setTimeout(() => {
+      Promise.allSettled([
+        axios.get('/api/employees'),
+        axios.get('/api/forecasting'),
+        axios.get('/api/powerbi/analytics'),
+        axios.get('/api/pipeline/audit'),
+      ]).catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [user?.email, user?.role]);
 
   const login = async (email, password, role = null) => {
     const payload = { email, password };
@@ -168,6 +232,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    apiCache.clear();
     localStorage.removeItem('access_token');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
