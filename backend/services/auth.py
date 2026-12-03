@@ -225,3 +225,17 @@ def verify_powerbi_feed_token(token: Optional[str]) -> bool:
     if not token:
         return False
     return hmac.compare_digest(str(token).strip(), get_powerbi_feed_token())
+
+
+def get_webhook_api_key() -> str:
+    """Machine-to-machine API key for automated GDS / Concur / Amadeus webhook ingestion."""
+    env_key = os.environ.get("PIPELINE_WEBHOOK_API_KEY")
+    if env_key:
+        return env_key.strip()
+    return "gds_wh_" + hmac.new(SECRET_KEY.encode("utf-8"), b"gds-webhook-v1", hashlib.sha256).hexdigest()[:24]
+
+
+def verify_webhook_api_key(api_key: Optional[str]) -> bool:
+    if not api_key:
+        return False
+    return hmac.compare_digest(str(api_key).strip(), get_webhook_api_key())

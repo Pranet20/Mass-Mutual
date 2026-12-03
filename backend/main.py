@@ -6,6 +6,7 @@ import json
 import uuid
 import time
 import datetime
+import threading
 from contextlib import asynccontextmanager
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File, Depends, Query, Header, status
@@ -21,14 +22,15 @@ sys.path.insert(0, os.path.dirname(__file__))
 from database.models import (
     init_db, SessionLocal, engine,
     FactTravelTicket, EmployeeMaster, CountryReference, FXRate,
-    ManualOverride, ManualOverrideAudit, PipelineBatchAudit, QuarantinedRecord, User, Complaint,
+    ManualOverride, ManualOverrideAudit, PipelineBatchAudit, GovernanceAuditLog, QuarantinedRecord, User, Complaint,
     UserAnalyticsEvent, AppCrashLog
 )
 from pipeline.validation import run_end_to_end_pipeline
 from services.auth import (
     authenticate_user, register_user, create_access_token,
     get_current_user, require_role, check_login_rate_limit,
-    delete_user_account, get_powerbi_feed_token, verify_powerbi_feed_token
+    delete_user_account, get_powerbi_feed_token, verify_powerbi_feed_token,
+    get_webhook_api_key, verify_webhook_api_key
 )
 from services.telemetry import (
     record_http_request_metric,
@@ -57,12 +59,50 @@ from services.powerbi_service import (
 from services.test_runner import execute_automated_system_tests
 
 _DB_POPULATED = False
+_API_CACHE = {}
+_API_CACHE_LOCK = threading.Lock()
+_API_CACHE_TTL = 120
+
+
+def get_cached_api(key: str):
+    now = time.time()
+    with _API_CACHE_LOCK:
+        entry = _API_CACHE.get(key)
+        if entry and (now - entry[1]) < _API_CACHE_TTL:
+            return entry[0]
+    return None
+
+
+def set_cached_api(key: str, value: Any):
+    with _API_CACHE_LOCK:
+        _API_CACHE[key] = (value, time.time())
+
+
+def invalidate_api_cache():
+    with _API_CACHE_LOCK:
+        _API_CACHE.clear()
+
+
+def log_governance_event(session, action_type: str, actor_email: str, target_id: str, summary: str):
+    try:
+        session.add(GovernanceAuditLog(
+            action_type=action_type,
+            actor_email=actor_email or "system@travelintelligence.com",
+            target_id=target_id,
+            summary=summary,
+        ))
+        session.commit()
+    except Exception as e:
+        print(f"[GOVERNANCE AUDIT LOG NOTICE] {e}")
+        session.rollback()
+
 
 def ensure_database_populated(session):
     global _DB_POPULATED
     if _DB_POPULATED:
         return
     try:
+        GovernanceAuditLog.__table__.create(bind=engine, checkfirst=True)
         mgr_user = session.query(User.id).filter_by(email="manager@travelintelligence.com").first()
         if not mgr_user:
             from seed_data import generate_all_data
@@ -90,6 +130,23 @@ async def lifespan(app: FastAPI):
         ensure_database_populated(session)
     finally:
         session.close()
+
+    def _prewarm():
+        try:
+            class _DummyMgr:
+                role = "manager"
+                employee_id = None
+                email = "manager@travelintelligence.com"
+            mgr = _DummyMgr()
+            get_dashboard_stats(quarter=None, business_unit=None, current_user=mgr)
+            get_all_employees(current_user=mgr)
+            forecasting_data(current_user=mgr)
+            get_powerbi_analytics(current_user=mgr)
+            get_pipeline_audit_history(current_user=mgr)
+        except Exception as e:
+            print(f"[CACHE PREWARM NOTICE] {e}")
+
+    threading.Thread(target=_prewarm, daemon=True).start()
     yield
 
 app = FastAPI(
@@ -597,6 +654,13 @@ def get_dashboard_stats(
     business_unit: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user)
 ):
+    is_emp_scoped = (current_user.role == "employee" and current_user.employee_id)
+    cache_key = f"dashboard_stats:{(quarter or 'ALL').upper()}:{(business_unit or 'ALL').upper()}"
+    if not is_emp_scoped:
+        cached = get_cached_api(cache_key)
+        if cached is not None:
+            return cached
+
     session = SessionLocal()
     ensure_database_populated(session)
     query = session.query(FactTravelTicket)
@@ -859,12 +923,15 @@ def get_dashboard_stats(
         for k, v in sorted(mode_agg.items(), key=lambda x: x[1]["legs"], reverse=True)
     ]
 
-    return {
+    recoverable_credit_inr = round(sum(float(t.amount_inr or 0.0) for t in cancelled_tickets), 2)
+
+    payload = {
         "kpis": {
             "total_spend_inr": round(total_spend_inr, 2),
             "total_cab_allowance_inr": round(total_cab_inr, 2),
             "total_stay_allowance_inr": round(total_stay_inr, 2),
             "total_visitation_spend_inr": round(total_spend_inr + total_cab_inr + total_stay_inr, 2),
+            "recoverable_credit_inr": recoverable_credit_inr,
             "total_tickets": total_tickets,
             "total_trips": total_distinct_trips,
             "active_trips": flown_distinct_trips,
@@ -889,6 +956,9 @@ def get_dashboard_stats(
             "top_violations": violations[:8],
         }
     }
+    if not is_emp_scoped:
+        set_cached_api(cache_key, payload)
+    return payload
 
 # Dynamic Real Data Health Calculation
 @app.get("/api/data-health/audit")
@@ -961,31 +1031,84 @@ def run_system_tests(current_user: User = Depends(require_role(["manager", "admi
 
 @app.get("/api/employees")
 def get_all_employees(current_user: User = Depends(require_role(["manager", "admin"]))):
+    cached = get_cached_api("employees_list")
+    if cached is not None:
+        return cached
+
     session = SessionLocal()
     try:
         ensure_database_populated(session)
         employees = session.query(EmployeeMaster).filter_by(is_current=1).all()
-        agg_rows = session.query(
+        ticket_rows = session.query(
             FactTravelTicket.employee_id,
-            func.count(FactTravelTicket.ticket_id),
-            func.sum(case((FactTravelTicket.travelled_flag == "Y", 1), else_=0)),
-            func.sum(case((FactTravelTicket.travelled_flag == "Y", FactTravelTicket.amount_inr), else_=0.0)),
-        ).group_by(FactTravelTicket.employee_id).all()
+            FactTravelTicket.travelled_flag,
+            FactTravelTicket.amount_inr,
+            FactTravelTicket.travel_date,
+            FactTravelTicket.return_date,
+            FactTravelTicket.dest_city,
+            FactTravelTicket.dest_state,
+            FactTravelTicket.dest_country,
+            FactTravelTicket.hotel_name,
+            FactTravelTicket.local_transit_mode,
+            FactTravelTicket.travel_mode,
+        ).all()
     finally:
         session.close()
 
-    stats_by_emp = {
-        eid: {
-            "total": int(total_cnt or 0),
-            "flown": int(flown_cnt or 0),
-            "spend": float(spend_sum or 0.0),
-        }
-        for eid, total_cnt, flown_cnt, spend_sum in agg_rows
-    }
+    today_iso = datetime.date.today().isoformat()
+    stats_by_emp = {}
+    duty_by_emp = {}
+
+    for (
+        t_eid, t_flag, t_amt, t_date, t_ret,
+        t_city, t_state, t_country, t_hotel, t_transit, t_mode
+    ) in ticket_rows:
+        st = stats_by_emp.setdefault(t_eid, {"total": 0, "flown": 0, "spend": 0.0})
+        st["total"] += 1
+        if t_flag == "Y":
+            st["flown"] += 1
+            st["spend"] += float(t_amt or 0.0)
+
+            d_start = (t_date or "")[:10]
+            d_end = (t_ret or d_start)[:10]
+            if d_start and d_start <= today_iso <= d_end:
+                priority = 3
+                status_label = "On Trip"
+            elif d_start and d_start > today_iso:
+                priority = 2
+                status_label = "Upcoming Trip"
+            else:
+                priority = 1
+                status_label = "Returned / Base"
+
+            cur = duty_by_emp.get(t_eid)
+            if cur is None or (priority, d_start) > (cur["priority"], cur["d_start"]):
+                duty_by_emp[t_eid] = {
+                    "priority": priority,
+                    "d_start": d_start,
+                    "live_status": status_label,
+                    "current_location": f"{t_city}, {t_state or t_country}",
+                    "dest_country": t_country or "India",
+                    "dest_state": t_state or t_country or "India",
+                    "current_hotel": t_hotel or f"Executive Suites {t_city}",
+                    "local_transit_mode": t_transit or "Corporate Cab",
+                    "travel_mode": t_mode or "Flight",
+                    "trip_dates": f"{d_start} to {d_end}" if d_start else "N/A",
+                }
 
     emp_list = []
     for e in employees:
         st = stats_by_emp.get(e.employee_id, {"total": 0, "flown": 0, "spend": 0.0})
+        duty = duty_by_emp.get(e.employee_id, {
+            "live_status": "In Base Office",
+            "current_location": e.location or "Bengaluru",
+            "dest_country": "India",
+            "dest_state": e.location or "India",
+            "current_hotel": "N/A (Base Location)",
+            "local_transit_mode": "N/A",
+            "travel_mode": "None",
+            "trip_dates": "No Active Travel",
+        })
         total_spent = st["spend"]
         is_null = e.quarterly_allowance_inr is None
         allowance = float(e.quarterly_allowance_inr if not is_null else 0.0)
@@ -1000,6 +1123,15 @@ def get_all_employees(current_user: User = Depends(require_role(["manager", "adm
             "department": e.department,
             "designation": e.designation,
             "location": e.location,
+            "manager_id": e.manager_id or "MGR-5001",
+            "live_status": duty["live_status"],
+            "current_location": duty["current_location"],
+            "dest_country": duty["dest_country"],
+            "dest_state": duty["dest_state"],
+            "current_hotel": duty["current_hotel"],
+            "local_transit_mode": duty["local_transit_mode"],
+            "travel_mode": duty["travel_mode"],
+            "trip_dates": duty["trip_dates"],
             "total_trips": st["total"],
             "flown_trips": st["flown"],
             "total_spend_inr": round(total_spent, 2),
@@ -1009,7 +1141,32 @@ def get_all_employees(current_user: User = Depends(require_role(["manager", "adm
             "is_allowance_null": is_null
         })
 
+    set_cached_api("employees_list", emp_list)
     return emp_list
+
+
+@app.get("/api/employees/duty-of-care.csv")
+def export_duty_of_care_csv(current_user: User = Depends(require_role(["manager", "admin"]))):
+    emps = get_all_employees(current_user=current_user)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([
+        "Employee ID", "Employee Name", "Division", "Base Location", "Manager ID",
+        "Live Status", "Destination Location", "Country", "Hotel Name",
+        "Intercity Mode", "Local Transit Mode", "Trip Dates", "Email"
+    ])
+    for e in emps:
+        w.writerow([
+            e["employee_id"], e["employee_name"], e["business_unit"], e["location"],
+            e.get("manager_id", "MGR-5001"), e["live_status"], e["current_location"],
+            e["dest_country"], e["current_hotel"], e["travel_mode"],
+            e["local_transit_mode"], e["trip_dates"], e["email"]
+        ])
+    return Response(
+        content=buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="Duty_of_Care_Traveler_Roster.csv"'},
+    )
 
 @app.post("/api/employees/upload-csv")
 def upload_employee_csv(file: UploadFile = File(...), current_user: User = Depends(require_role(["manager", "admin"]))):
@@ -1176,7 +1333,15 @@ def adjust_employee_allowance(req: AdjustAllowanceRequest, current_user: User = 
         
     emp.quarterly_allowance_inr = req.quarterly_allowance_inr
     session.commit()
+    log_governance_event(
+        session,
+        action_type="ALLOWANCE_UPDATE",
+        actor_email=current_user.email,
+        target_id=req.employee_id,
+        summary=f"Updated quarterly allowance for {emp.employee_name} ({req.employee_id}) to INR {req.quarterly_allowance_inr:,.2f}",
+    )
     session.close()
+    invalidate_api_cache()
     return {
         "status": "SUCCESS",
         "employee_id": req.employee_id,
@@ -1353,6 +1518,7 @@ def create_employee(req: CreateEmployeeRequest, current_user: User = Depends(req
     except Exception as e:
         logger.warning(f"Background PBIT sync notice: {e}")
 
+    invalidate_api_cache()
     return {"status": "SUCCESS", "employee_id": emp_id, "message": "Employee created successfully."}
 
 @app.delete("/api/employees/{employee_id}")
@@ -1365,7 +1531,15 @@ def delete_employee(employee_id: str, current_user: User = Depends(require_role(
     
     session.delete(emp)
     session.commit()
+    log_governance_event(
+        session,
+        action_type="EMPLOYEE_DELETE",
+        actor_email=current_user.email,
+        target_id=employee_id,
+        summary=f"Removed employee record {employee_id}",
+    )
     session.close()
+    invalidate_api_cache()
     return {"status": "SUCCESS", "message": f"Employee {employee_id} deleted successfully."}
 
 # --- EMPLOYEE TRAVEL CLAIMS & MANAGER APPROVALS ---
@@ -1429,6 +1603,7 @@ def create_ticket(req: CreateTicketRequest, current_user: User = Depends(get_cur
     session.add(fact_obj)
     session.commit()
     session.close()
+    invalidate_api_cache()
 
     try:
         generate_pbit_template()
@@ -1494,13 +1669,24 @@ def manager_approval_action(req: ManagerApprovalAction, current_user: User = Dep
     remaining = session.query(FactTravelTicket).filter(
         FactTravelTicket.approval_status.in_(["PENDING", "PENDING_APPROVAL"])
     ).count()
+    log_governance_event(
+        session,
+        action_type="APPROVAL_ACTION",
+        actor_email=current_user.email,
+        target_id=req.ticket_id,
+        summary=msg,
+    )
     session.close()
+    invalidate_api_cache()
     return {"status": "SUCCESS", "message": msg, "ticket_id": req.ticket_id, "action": req.action.upper(), "remaining_pending": remaining}
 
 # --- PIPELINE BATCH AUDIT & BAD-RECORD QUARANTINE ---
 
 @app.get("/api/pipeline/audit")
 def get_pipeline_audit_history(current_user: User = Depends(require_role(["manager", "admin"]))):
+    cached = get_cached_api("pipeline_audit")
+    if cached is not None:
+        return cached
     session = SessionLocal()
     ensure_database_populated(session)
     audits = session.query(PipelineBatchAudit).order_by(PipelineBatchAudit.started_at.desc()).limit(20).all()
@@ -1523,6 +1709,7 @@ def get_pipeline_audit_history(current_user: User = Depends(require_role(["manag
         for a in audits
     ]
     session.close()
+    set_cached_api("pipeline_audit", result)
     return result
 
 @app.get("/api/pipeline/quarantine")
@@ -1633,7 +1820,20 @@ def trigger_pipeline(req: Optional[PipelineTriggerRequest] = None, current_user:
         session.close()
 
         _sync_employees_from_csv(emp_csv)
-        return run_end_to_end_pipeline(tck_csv, force_reprocess=True)
+        res = run_end_to_end_pipeline(tck_csv, force_reprocess=True)
+        invalidate_api_cache()
+        s_log = SessionLocal()
+        try:
+            log_governance_event(
+                s_log,
+                action_type="PIPELINE_RUN",
+                actor_email=current_user.email,
+                target_id=dataset_choice,
+                summary=f"Switched active dataset to {dataset_choice} ({res.get('records_published', 0)} published)",
+            )
+        finally:
+            s_log.close()
+        return res
 
     session = SessionLocal()
     if reset_fact:
@@ -1658,7 +1858,183 @@ def upload_pipeline_csv(file: UploadFile = File(...), current_user: User = Depen
         f.write(raw_bytes)
         
     result = run_end_to_end_pipeline(save_path)
+    invalidate_api_cache()
+    s_log = SessionLocal()
+    try:
+        log_governance_event(
+            s_log,
+            action_type="CSV_UPLOAD",
+            actor_email=current_user.email,
+            target_id=file.filename or "custom.csv",
+            summary=f"Uploaded custom CSV '{file.filename}' ({result.get('records_published', 0)} published, {result.get('records_quarantined', 0)} quarantined)",
+        )
+    finally:
+        s_log.close()
     return result
+
+
+class WebhookIngestPayload(BaseModel):
+    source: Optional[str] = "Amadeus_GDS"
+    records: Optional[List[Dict[str, Any]]] = None
+
+
+@app.get("/api/pipeline/webhook-config")
+def get_pipeline_webhook_config(request: Request, current_user: User = Depends(require_role(["manager", "admin"]))):
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
+    return {
+        "webhook_url": f"{proto}://{host}/api/pipeline/ingest-webhook",
+        "api_key": get_webhook_api_key(),
+        "header_name": "X-API-Key",
+        "supported_sources": ["Amadeus_GDS", "Sabre_GDS", "SAP_Concur", "MakeMyTrip_Corporate"],
+    }
+
+
+@app.post("/api/pipeline/ingest-webhook")
+def ingest_gds_webhook(
+    payload: Optional[WebhookIngestPayload] = None,
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    authorization: Optional[str] = Header(None),
+):
+    actor_email = "gds-webhook@amadeus.internal"
+    authorized = verify_webhook_api_key(x_api_key)
+    if not authorized and authorization and authorization.startswith("Bearer "):
+        try:
+            u = get_current_user(authorization=authorization)
+            if u.role in ("manager", "admin"):
+                authorized = True
+                actor_email = u.email
+        except Exception:
+            authorized = False
+    if not authorized:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key / Manager Bearer token")
+
+    source_name = (payload.source if payload and payload.source else "Amadeus_GDS").strip()
+    records = payload.records if (payload and payload.records) else None
+
+    if not records:
+        today = datetime.date.today()
+        suffix = int(time.time()) % 10000
+        records = [
+            {
+                "ticket_id": f"TCK-WH-{suffix}1",
+                "trip_id": f"TRP-WH-{suffix}1",
+                "employee_id": "EMP-1001",
+                "employee_name": "Rajesh Sharma",
+                "business_unit": "Global Technology",
+                "business_group": "Global Technology",
+                "department": "Software Engineering",
+                "issue_date": (today - datetime.timedelta(days=15)).isoformat(),
+                "travel_date": (today + datetime.timedelta(days=2)).isoformat(),
+                "return_date": (today + datetime.timedelta(days=5)).isoformat(),
+                "origin_city": "Bengaluru",
+                "origin_country": "India",
+                "dest_city": "Singapore",
+                "dest_country": "Singapore",
+                "ticket_status": "ISSUED",
+                "amount": 680,
+                "currency": "SGD",
+                "booking_channel": source_name,
+                "cabin_class": "Business",
+                "travelled_flag": "Y",
+                "travel_mode": "Flight",
+                "dest_state": "Singapore",
+                "local_transit_mode": "Airport Shuttle",
+                "cab_allowance_local": 110,
+                "hotel_name": "Marina Bay Sands Singapore",
+                "stay_nights": 3,
+                "stay_allowance_local": 1150,
+                "local_currency": "SGD",
+            },
+            {
+                "ticket_id": f"TCK-WH-{suffix}2",
+                "trip_id": f"TRP-WH-{suffix}2",
+                "employee_id": "EMP-1002",
+                "employee_name": "Priya Nair",
+                "business_unit": "Finance & Actuarial",
+                "business_group": "Finance & Actuarial",
+                "department": "Financial Planning",
+                "issue_date": (today - datetime.timedelta(days=3)).isoformat(),
+                "travel_date": today.isoformat(),
+                "return_date": (today + datetime.timedelta(days=2)).isoformat(),
+                "origin_city": "Mumbai",
+                "origin_country": "India",
+                "dest_city": "Bengaluru",
+                "dest_country": "India",
+                "ticket_status": "ISSUED",
+                "amount": 13200,
+                "currency": "INR",
+                "booking_channel": source_name,
+                "cabin_class": "Economy",
+                "travelled_flag": "Y",
+                "travel_mode": "Flight",
+                "dest_state": "Karnataka",
+                "local_transit_mode": "Corporate Cab",
+                "cab_allowance_local": 2400,
+                "hotel_name": "ITC Gardenia Bengaluru",
+                "stay_nights": 2,
+                "stay_allowance_local": 18000,
+                "local_currency": "INR",
+            },
+        ]
+
+    data_dir = os.path.join(os.path.dirname(__file__), "data")
+    os.makedirs(data_dir, exist_ok=True)
+    wh_csv_path = os.path.join(data_dir, f"webhook_{source_name}_{int(time.time())}.csv")
+    fieldnames = list(records[0].keys())
+    with open(wh_csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(records)
+
+    try:
+        result = run_end_to_end_pipeline(wh_csv_path, force_reprocess=True)
+    finally:
+        if os.path.exists(wh_csv_path):
+            try:
+                os.remove(wh_csv_path)
+            except Exception:
+                pass
+
+    invalidate_api_cache()
+    s_log = SessionLocal()
+    try:
+        log_governance_event(
+            s_log,
+            action_type="WEBHOOK_INGEST",
+            actor_email=actor_email,
+            target_id=source_name,
+            summary=f"Automated GDS Webhook ({source_name}): {len(records)} received, {result.get('records_published', 0)} published, {result.get('records_quarantined', 0)} quarantined",
+        )
+    finally:
+        s_log.close()
+
+    return {
+        "status": "SUCCESS",
+        "source": source_name,
+        "records_received": len(records),
+        "pipeline_result": result,
+    }
+
+
+@app.get("/api/pipeline/governance-audit")
+def get_governance_audit_logs(current_user: User = Depends(require_role(["manager", "admin"]))):
+    session = SessionLocal()
+    try:
+        logs = session.query(GovernanceAuditLog).order_by(GovernanceAuditLog.created_at.desc()).limit(30).all()
+        return [
+            {
+                "id": g.id,
+                "action_type": g.action_type,
+                "actor_email": g.actor_email,
+                "target_id": g.target_id,
+                "summary": g.summary,
+                "created_at": g.created_at.strftime("%Y-%m-%d %H:%M:%S") if g.created_at else "",
+            }
+            for g in logs
+        ]
+    finally:
+        session.close()
 
 @app.get("/api/pipeline/overrides")
 def list_analyst_overrides(current_user: User = Depends(require_role(["manager", "admin"]))):
@@ -1762,6 +2138,18 @@ def apply_analyst_override(req: OverrideRequest, current_user: User = Depends(re
         session.close()
 
     result = run_end_to_end_pipeline()
+    invalidate_api_cache()
+    s_log = SessionLocal()
+    try:
+        log_governance_event(
+            s_log,
+            action_type="EXEMPTION_LINK",
+            actor_email=current_user.email,
+            target_id=ticket_id,
+            summary=f"Linked exemption on {ticket_id} ({linked_emp_id}) -> travelled_flag={req.override_travelled_flag}: {req.override_reason}",
+        )
+    finally:
+        s_log.close()
     return {
         "status": "SUCCESS",
         "ticket_id": ticket_id,
@@ -1776,10 +2164,15 @@ def apply_analyst_override(req: OverrideRequest, current_user: User = Depends(re
 
 @app.get("/api/forecasting")
 def forecasting_data(current_user: User = Depends(get_current_user)):
+    cached = get_cached_api("forecasting")
+    if cached is not None:
+        return cached
     session = SessionLocal()
     ensure_database_populated(session)
     session.close()
-    return get_spend_forecasting()
+    data = get_spend_forecasting()
+    set_cached_api("forecasting", data)
+    return data
 
 @app.get("/api/reports/briefing-html", response_class=HTMLResponse)
 @app.get("/api/reports/briefing")
@@ -2039,6 +2432,9 @@ def powerbi_live_feed(current_user: User = Depends(get_current_user)):
 
 @app.get("/api/powerbi/analytics")
 def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
+    cached = get_cached_api("powerbi_analytics")
+    if cached is not None:
+        return cached
     session = SessionLocal()
     try:
         tickets = session.query(FactTravelTicket).all()
@@ -2280,9 +2676,9 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
                 "output": f"{active_employees} Employees"
             }
         ]
-        
-        return {
-            "kpis": {
+
+        pbi_payload = {
+        "kpis": {
                 "total_spend": round(total_spend, 2),
                 "total_trips": total_distinct_trips,
                 "flown_trips": distinct_flown_trips,
@@ -2311,6 +2707,8 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
             "dax_measures": dax_measures,
             "fx_rates": fx_rates_list
         }
+        set_cached_api("powerbi_analytics", pbi_payload)
+        return pbi_payload
     finally:
         session.close()
 

@@ -280,6 +280,17 @@ class PipelineBatchAudit(Base):
     records_published = Column(Integer, default=0)
     error_message = Column(Text, default="None")
 
+
+class GovernanceAuditLog(Base):
+    __tablename__ = "governance_audit_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    action_type = Column(String(50), nullable=False, index=True)
+    actor_email = Column(String(120), nullable=False, index=True)
+    target_id = Column(String(100), nullable=True)
+    summary = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=get_utc_now, index=True)
+
 class User(Base):
     __tablename__ = "users"
     

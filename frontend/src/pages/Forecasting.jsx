@@ -183,6 +183,82 @@ export const Forecasting = () => {
           </ResponsiveContainer>
         </div>
       </div>
+
+      {/* CFO Cost Optimization: Cancelled Ticket Recovery & Advance Booking Leakage */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="p-6 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-3">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Cancelled Ticket Refund &amp; Credit Recovery</h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Unused / cancelled air &amp; rail legs (travelled_flag = 'N') eligible for airline credit</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-mono font-bold text-xs border border-amber-200 dark:border-amber-800">
+              {data?.cancelled_recovery?.cancelled_legs ?? 0} Unused Legs
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-600">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase">Total Cancelled Value</p>
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-1">₹{Math.round(data?.cancelled_recovery?.recoverable_credit_inr ?? 0).toLocaleString('en-IN')}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase">Est. Reclaimable (85%)</p>
+              <p className="text-xl font-black text-emerald-700 dark:text-emerald-300 mt-1">₹{Math.round(data?.cancelled_recovery?.estimated_reclaimable_inr ?? 0).toLocaleString('en-IN')}</p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase">Top Divisions Holding Unused Airline Credits</p>
+            {(data?.cancelled_recovery?.by_business_unit || []).map((bu, idx) => (
+              <div key={idx} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-700/50 last:border-0">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">{bu.business_unit}</span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">₹{Math.round(bu.recoverable_credit_inr).toLocaleString('en-IN')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-6 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-3">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Advance Booking Leakage &amp; Savings Engine</h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Lead-time analysis (issue_date vs. travel_date) across flown bookings</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-mono font-bold text-xs border border-blue-200 dark:border-blue-800">
+              Avg Lead: {data?.advance_booking?.avg_lead_days ?? 0} Days
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
+              <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 uppercase">Last-Minute (&lt;7 Days)</p>
+              <p className="text-xl font-black text-rose-700 dark:text-rose-300 mt-1">₹{Math.round(data?.advance_booking?.last_minute_spend_inr ?? 0).toLocaleString('en-IN')}</p>
+              <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">{data?.advance_booking?.last_minute_count ?? 0} legs ({data?.advance_booking?.last_minute_pct ?? 0}%)</p>
+            </div>
+            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase">Est. Savings (18% Shift)</p>
+              <p className="text-xl font-black text-emerald-700 dark:text-emerald-300 mt-1">₹{Math.round(data?.advance_booking?.estimated_savings_inr ?? 0).toLocaleString('en-IN')}</p>
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">By moving to 14+ day advance</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center text-xs pt-1">
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-700/40">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-semibold">&lt;7 Days</p>
+              <p className="font-black text-slate-900 dark:text-white mt-0.5">{data?.advance_booking?.last_minute_count ?? 0} legs</p>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-700/40">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-semibold">7–20 Days</p>
+              <p className="font-black text-slate-900 dark:text-white mt-0.5">{data?.advance_booking?.standard_count ?? 0} legs</p>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-700/40">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-semibold">21+ Days</p>
+              <p className="font-black text-slate-900 dark:text-white mt-0.5">{data?.advance_booking?.early_saver_count ?? 0} legs</p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

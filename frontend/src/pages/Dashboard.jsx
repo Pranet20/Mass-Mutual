@@ -269,7 +269,9 @@ export const Dashboard = ({ onNavigateToPowerBI }) => {
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Travel Bookings</p>
             <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">{totalTickets}</h3>
-            <p className="text-xs text-emerald-600 font-semibold mt-0.5">{activeTrips} Flown Trips</p>
+            <p className="text-xs text-emerald-600 font-semibold mt-0.5">
+              {activeTrips} Flown • ₹{Math.round(rawData?.kpis?.recoverable_credit_inr ?? 0).toLocaleString('en-IN')} Cancelled Credit
+            </p>
           </div>
           <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
             <Ticket className="w-6 h-6" />
