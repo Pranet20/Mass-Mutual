@@ -26,9 +26,7 @@ export const Pipeline = () => {
   const [overrideError, setOverrideError] = useState('');
   const [applyingOverride, setApplyingOverride] = useState(false);
   const [exemptionsList, setExemptionsList] = useState([]);
-  const [webhookConfig, setWebhookConfig] = useState(null);
   const [governanceLogs, setGovernanceLogs] = useState([]);
-  const [webhookMsg, setWebhookMsg] = useState('');
 
   const fetchPipelineData = () => {
     setLoading(true);
@@ -37,14 +35,12 @@ export const Pipeline = () => {
       axios.get('/api/pipeline/audit'),
       axios.get('/api/pipeline/quarantine'),
       axios.get('/api/pipeline/overrides').catch(() => ({ data: [] })),
-      axios.get('/api/pipeline/webhook-config').catch(() => ({ data: null })),
       axios.get('/api/pipeline/governance-audit').catch(() => ({ data: [] }))
     ])
-      .then(([auditRes, quarRes, ovRes, whRes, govRes]) => {
+      .then(([auditRes, quarRes, ovRes, govRes]) => {
         setAuditLogs(auditRes.data || []);
         setQuarantineRecords(quarRes.data || []);
         setExemptionsList(ovRes.data || []);
-        setWebhookConfig(whRes.data || null);
         setGovernanceLogs(govRes.data || []);
         setLoading(false);
       })
@@ -207,47 +203,6 @@ export const Pipeline = () => {
               <span>{running ? 'Ingesting & Validating Dataset...' : 'Upload & Process Custom CSV'}</span>
             </button>
           </form>
-
-          {/* Automated GDS Webhook (M2M Auto-Sync) */}
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold text-slate-900 dark:text-white">Automated GDS Webhook (Amadeus / Sabre / Concur)</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Machine-to-machine endpoint <code className="text-blue-600 dark:text-blue-400 font-mono">POST /api/pipeline/ingest-webhook</code> via <code className="font-mono">X-API-Key</code>
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={running}
-                onClick={async () => {
-                  setRunning(true);
-                  setWebhookMsg('');
-                  try {
-                    const res = await axios.post('/api/pipeline/ingest-webhook', { source: 'Amadeus_GDS' });
-                    setLogs(res.data?.pipeline_result || null);
-                    setWebhookMsg(`Automated GDS Webhook synced ${res.data?.records_received || 2} live bookings into PostgreSQL.`);
-                    fetchPipelineData();
-                  } catch {
-                    setWebhookMsg('Webhook simulation failed.');
-                  } finally {
-                    setRunning(false);
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                Simulate Vendor Auto-Sync
-              </button>
-            </div>
-            {webhookConfig && (
-              <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 break-all">
-                Endpoint: <span className="text-slate-700 dark:text-slate-200">{webhookConfig.webhook_url}</span> | Key: <span className="text-amber-600 dark:text-amber-300">{webhookConfig.api_key}</span>
-              </div>
-            )}
-            {webhookMsg && (
-              <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{webhookMsg}</p>
-            )}
-          </div>
 
           {logs && (
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs space-y-1 font-mono">
