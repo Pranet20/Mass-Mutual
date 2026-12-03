@@ -242,13 +242,13 @@ export const Employees = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 font-semibold uppercase">
               <tr>
-                <th className="p-3.5">Employee ID & Name</th>
-                <th className="p-3.5">Division & Dept</th>
-                <th className="p-3.5">Designation & Location</th>
-                <th className="p-3.5 text-right">Quarterly Allowance</th>
-                <th className="p-3.5 text-right">Flown Spend (INR)</th>
-                <th className="p-3.5 text-center font-mono">Flown Trips</th>
-                <th className="p-3.5 text-center">Actions</th>
+                <th className="px-3 py-3">Employee ID & Name</th>
+                <th className="px-3 py-3">Division & Dept</th>
+                <th className="px-3 py-3">Designation & Location</th>
+                <th className="px-3 py-3 text-right">Quarterly Allowance</th>
+                <th className="px-3 py-3 text-right">Flown Spend (INR)</th>
+                <th className="px-3 py-3 text-center font-mono whitespace-nowrap">Flown Trips</th>
+                <th className="px-3 py-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700">

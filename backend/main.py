@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse, FileResponse, HTM
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, text
+from sqlalchemy import func, text, case
 
 # Add backend root to path
 sys.path.insert(0, os.path.dirname(__file__))
@@ -56,15 +56,19 @@ from services.powerbi_service import (
 )
 from services.test_runner import execute_automated_system_tests
 
+_DB_POPULATED = False
+
 def ensure_database_populated(session):
+    global _DB_POPULATED
+    if _DB_POPULATED:
+        return
     try:
-        session.commit()
-        mgr_user = session.query(User).filter_by(email="manager@travelintelligence.com").first()
+        mgr_user = session.query(User.id).filter_by(email="manager@travelintelligence.com").first()
         if not mgr_user:
             from seed_data import generate_all_data
             generate_all_data()
 
-        ticket_count = session.query(FactTravelTicket).count()
+        ticket_count = session.query(func.count(FactTravelTicket.ticket_id)).scalar() or 0
         if ticket_count == 0:
             raw_csv = os.path.join(os.path.dirname(__file__), "data", "travel_raw_tickets.csv")
             if not os.path.exists(raw_csv) or os.path.getsize(raw_csv) < 100:
@@ -73,6 +77,7 @@ def ensure_database_populated(session):
             if os.path.exists(raw_csv):
                 run_end_to_end_pipeline(raw_csv, force_reprocess=True)
         session.commit()
+        _DB_POPULATED = True
     except Exception as e:
         print(f"[AUTO-POPULATE NOTICE] {e}")
 
@@ -960,21 +965,23 @@ def get_all_employees(current_user: User = Depends(require_role(["manager", "adm
     try:
         ensure_database_populated(session)
         employees = session.query(EmployeeMaster).filter_by(is_current=1).all()
-        ticket_rows = session.query(
+        agg_rows = session.query(
             FactTravelTicket.employee_id,
-            FactTravelTicket.travelled_flag,
-            FactTravelTicket.amount_inr,
-        ).all()
+            func.count(FactTravelTicket.ticket_id),
+            func.sum(case((FactTravelTicket.travelled_flag == "Y", 1), else_=0)),
+            func.sum(case((FactTravelTicket.travelled_flag == "Y", FactTravelTicket.amount_inr), else_=0.0)),
+        ).group_by(FactTravelTicket.employee_id).all()
     finally:
         session.close()
 
-    stats_by_emp = {}
-    for t_eid, t_flag, t_amt in ticket_rows:
-        entry = stats_by_emp.setdefault(t_eid, {"total": 0, "flown": 0, "spend": 0.0})
-        entry["total"] += 1
-        if t_flag == "Y":
-            entry["flown"] += 1
-            entry["spend"] += float(t_amt or 0.0)
+    stats_by_emp = {
+        eid: {
+            "total": int(total_cnt or 0),
+            "flown": int(flown_cnt or 0),
+            "spend": float(spend_sum or 0.0),
+        }
+        for eid, total_cnt, flown_cnt, spend_sum in agg_rows
+    }
 
     emp_list = []
     for e in employees:
