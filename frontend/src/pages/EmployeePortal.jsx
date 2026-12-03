@@ -874,12 +874,6 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                             <span>Open Gmail Web & Send</span>
                             <ExternalLink className="w-3 h-3 ml-1" />
                           </a>
-                          <a
-                            href={lastDispatchedTicket.mailtoUrl}
-                            className="px-3.5 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all"
-                          >
-                            <span>Open in Outlook / Mail</span>
-                          </a>
                         </div>
                       </div>
                     )}
