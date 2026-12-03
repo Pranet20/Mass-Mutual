@@ -897,14 +897,25 @@ def get_data_health_audit(current_user: User = Depends(require_role(["manager", 
     # Check actual duplicate ticket IDs in fact table
     dup_check = session.query(FactTravelTicket.ticket_id, func.count(FactTravelTicket.ticket_id)).group_by(FactTravelTicket.ticket_id).having(func.count(FactTravelTicket.ticket_id) > 1).count()
     
-    # Check SCD Type 2 overlapping date ranges for same employee
+    # Check SCD Type 2 overlapping date ranges for same employee in a single query
     scd_overlaps = 0
-    emp_ids = session.query(EmployeeMaster.employee_id).distinct().all()
-    for (eid,) in emp_ids:
-        records = session.query(EmployeeMaster).filter_by(employee_id=eid).order_by(EmployeeMaster.effective_start_date).all()
-        for i in range(len(records) - 1):
-            if records[i].effective_end_date >= records[i+1].effective_start_date:
+    all_emp_rows = (
+        session.query(
+            EmployeeMaster.employee_id,
+            EmployeeMaster.effective_start_date,
+            EmployeeMaster.effective_end_date,
+        )
+        .order_by(EmployeeMaster.employee_id, EmployeeMaster.effective_start_date)
+        .all()
+    )
+    prev_eid = None
+    prev_end = None
+    for row in all_emp_rows:
+        if row.employee_id == prev_eid and prev_end is not None and row.effective_start_date is not None:
+            if prev_end >= row.effective_start_date:
                 scd_overlaps += 1
+        prev_eid = row.employee_id
+        prev_end = row.effective_end_date
 
     session.close()
     
@@ -946,19 +957,34 @@ def run_system_tests(current_user: User = Depends(require_role(["manager", "admi
 @app.get("/api/employees")
 def get_all_employees(current_user: User = Depends(require_role(["manager", "admin"]))):
     session = SessionLocal()
-    ensure_database_populated(session)
-    employees = session.query(EmployeeMaster).filter_by(is_current=1).all()
-    
+    try:
+        ensure_database_populated(session)
+        employees = session.query(EmployeeMaster).filter_by(is_current=1).all()
+        ticket_rows = session.query(
+            FactTravelTicket.employee_id,
+            FactTravelTicket.travelled_flag,
+            FactTravelTicket.amount_inr,
+        ).all()
+    finally:
+        session.close()
+
+    stats_by_emp = {}
+    for t_eid, t_flag, t_amt in ticket_rows:
+        entry = stats_by_emp.setdefault(t_eid, {"total": 0, "flown": 0, "spend": 0.0})
+        entry["total"] += 1
+        if t_flag == "Y":
+            entry["flown"] += 1
+            entry["spend"] += float(t_amt or 0.0)
+
     emp_list = []
     for e in employees:
-        tickets = session.query(FactTravelTicket).filter_by(employee_id=e.employee_id).all()
-        flown_tickets = [t for t in tickets if t.travelled_flag == 'Y']
-        total_spent = sum(float(t.amount_inr or 0.0) for t in flown_tickets)
+        st = stats_by_emp.get(e.employee_id, {"total": 0, "flown": 0, "spend": 0.0})
+        total_spent = st["spend"]
         is_null = e.quarterly_allowance_inr is None
         allowance = float(e.quarterly_allowance_inr if not is_null else 0.0)
         remaining = max(0.0, allowance - total_spent) if not is_null else 0.0
         burn_pct = min(100.0, round((total_spent / allowance) * 100, 1)) if (not is_null and allowance > 0) else 0.0
-        
+
         emp_list.append({
             "employee_id": e.employee_id,
             "employee_name": e.employee_name,
@@ -967,16 +993,15 @@ def get_all_employees(current_user: User = Depends(require_role(["manager", "adm
             "department": e.department,
             "designation": e.designation,
             "location": e.location,
-            "total_trips": len(tickets),
-            "flown_trips": len(flown_tickets),
+            "total_trips": st["total"],
+            "flown_trips": st["flown"],
             "total_spend_inr": round(total_spent, 2),
             "quarterly_allowance_inr": round(e.quarterly_allowance_inr, 2) if not is_null else None,
             "remaining_allowance_inr": round(remaining, 2) if not is_null else None,
             "allowance_burn_pct": burn_pct,
             "is_allowance_null": is_null
         })
-        
-    session.close()
+
     return emp_list
 
 @app.post("/api/employees/upload-csv")
