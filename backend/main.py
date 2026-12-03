@@ -139,7 +139,7 @@ async def lifespan(app: FastAPI):
             mgr = _DummyMgr()
             get_dashboard_stats(quarter=None, business_unit=None, current_user=mgr)
             get_all_employees(current_user=mgr)
-            forecasting_data(current_user=mgr)
+            forecasting_data(target_year=None, target_quarter="ALL", policy_shift_pct=18.0, current_user=mgr)
             get_powerbi_analytics(current_user=mgr)
             get_pipeline_audit_history(current_user=mgr)
         except Exception as e:
@@ -2018,16 +2018,111 @@ def apply_analyst_override(req: OverrideRequest, current_user: User = Depends(re
     }
 
 @app.get("/api/forecasting")
-def forecasting_data(current_user: User = Depends(get_current_user)):
-    cached = get_cached_api("forecasting")
+def forecasting_data(
+    target_year: Optional[int] = Query(None),
+    target_quarter: Optional[str] = Query("ALL"),
+    policy_shift_pct: Optional[float] = Query(18.0),
+    current_user: User = Depends(get_current_user),
+):
+    yr_key = target_year if target_year is not None else "NEXT"
+    q_key = (target_quarter or "ALL").upper()
+    s_key = round(float(policy_shift_pct or 18.0), 1)
+    cache_key = f"forecasting:{yr_key}:{q_key}:{s_key}"
+    cached = get_cached_api(cache_key)
     if cached is not None:
         return cached
     session = SessionLocal()
     ensure_database_populated(session)
     session.close()
-    data = get_spend_forecasting()
-    set_cached_api("forecasting", data)
+    try:
+        data = get_spend_forecasting(
+            target_year=target_year,
+            target_quarter=q_key,
+            policy_shift_pct=s_key,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    set_cached_api(cache_key, data)
     return data
+
+
+@app.get("/api/forecasting/cancelled-credits.csv")
+def export_cancelled_credits_csv(
+    reclaim_pct: float = Query(85.0),
+    current_user: User = Depends(require_role(["manager", "admin"])),
+):
+    ratio = max(0.0, min(1.0, reclaim_pct / 100.0))
+    session = SessionLocal()
+    try:
+        rows = (
+            session.query(FactTravelTicket)
+            .filter(FactTravelTicket.travelled_flag == "N")
+            .order_by(FactTravelTicket.amount_inr.desc())
+            .all()
+        )
+    finally:
+        session.close()
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([
+        "Ticket ID", "Employee ID", "Employee Name", "Business Unit",
+        "Route", "Booking Channel", "Travel Date", "Ticket Value (INR)",
+        f"Est. Reclaimable Credit ({round(ratio * 100)}% INR)"
+    ])
+    for t in rows:
+        amt = float(t.amount_inr or 0.0)
+        w.writerow([
+            t.ticket_id, t.employee_id, t.employee_name, t.business_unit,
+            f"{t.origin_city} -> {t.dest_city}, {t.dest_country}",
+            t.booking_channel or "Corporate Portal", t.travel_date,
+            round(amt, 2), round(amt * ratio, 2),
+        ])
+    return Response(
+        content=buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="Cancelled_Ticket_Refund_Recovery.csv"'},
+    )
+
+
+@app.get("/api/forecasting/last-minute.csv")
+def export_last_minute_bookings_csv(current_user: User = Depends(require_role(["manager", "admin"]))):
+    session = SessionLocal()
+    try:
+        rows = (
+            session.query(FactTravelTicket)
+            .filter(FactTravelTicket.travelled_flag == "Y")
+            .order_by(FactTravelTicket.amount_inr.desc())
+            .all()
+        )
+    finally:
+        session.close()
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([
+        "Ticket ID", "Employee ID", "Employee Name", "Business Unit",
+        "Route", "Cabin Class", "Issue Date", "Travel Date", "Lead Days", "Spend (INR)"
+    ])
+    for t in rows:
+        try:
+            d_i = datetime.date.fromisoformat(str(t.issue_date)[:10])
+            d_t = datetime.date.fromisoformat(str(t.travel_date)[:10])
+            lead = max(0, (d_t - d_i).days)
+        except Exception:
+            continue
+        if lead < 7:
+            w.writerow([
+                t.ticket_id, t.employee_id, t.employee_name, t.business_unit,
+                f"{t.origin_city} -> {t.dest_city}, {t.dest_country}",
+                t.cabin_class or "Economy", t.issue_date, t.travel_date,
+                lead, round(float(t.amount_inr or 0.0), 2),
+            ])
+    return Response(
+        content=buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="Last_Minute_Booking_Leakage.csv"'},
+    )
 
 @app.get("/api/reports/briefing-html", response_class=HTMLResponse)
 @app.get("/api/reports/briefing")
