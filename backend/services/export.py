@@ -1992,6 +1992,83 @@ def generate_executive_audit_package_pdf_bytes() -> bytes:
         session.close()
 
 
+def generate_sample_invoice_pdf_bytes(ticket, employee_name: str) -> bytes:
+    """Generates a realistic corporate travel tax invoice PDF for a ticket (ticket + cab + hotel)."""
+    from reportlab.lib.pagesizes import letter
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib import colors
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=42)
+    styles = getSampleStyleSheet()
+    title_s = ParagraphStyle("InvTitle", parent=styles["Heading1"], fontSize=16, textColor=colors.HexColor("#0f172a"), fontName="Helvetica-Bold")
+    sub_s = ParagraphStyle("InvSub", parent=styles["Normal"], fontSize=9.5, textColor=colors.HexColor("#475569"))
+
+    amt = float(ticket.amount_inr or 0.0)
+    cab = float(getattr(ticket, "cab_allowance_inr", 0.0) or 0.0)
+    stay = float(getattr(ticket, "stay_allowance_inr", 0.0) or 0.0)
+    total = amt + cab + stay
+    gst = round(total * 0.05, 2)
+    base_fare = round(total - gst, 2)
+    hotel = getattr(ticket, "hotel_name", None) or f"Executive Suites {ticket.dest_city}"
+    transit = getattr(ticket, "local_transit_mode", None) or "Corporate Cab"
+    mode = getattr(ticket, "travel_mode", None) or "Flight"
+
+    elements = [
+        Paragraph(f"CORPORATE TRAVEL TAX INVOICE — {ticket.ticket_id}", title_s),
+        Paragraph(f"Vendor / Channel: {ticket.booking_channel or 'Corporate Portal'} | GSTIN: 29AABCM1234F1Z5 | Status: {ticket.approval_status or 'APPROVED'}", sub_s),
+        Spacer(1, 14),
+    ]
+
+    info_table = Table([
+        ["Passenger Name", employee_name, "Employee ID", ticket.employee_id],
+        ["Itinerary Route", f"{ticket.origin_city} -> {ticket.dest_city}, {ticket.dest_country}", "Travel Mode", f"{mode} ({ticket.cabin_class})"],
+        ["Travel Dates", f"{ticket.travel_date} to {ticket.return_date or ticket.travel_date}", "Visited State", getattr(ticket, "dest_state", None) or ticket.dest_country],
+        ["Hotel Stay", f"{hotel} ({getattr(ticket, 'stay_nights', 2) or 2} Nights)", "Local Transit", transit],
+    ], colWidths=[105, 165, 95, 163])
+    info_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f1f5f9")),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    elements.append(info_table)
+    elements.append(Spacer(1, 16))
+
+    fare_table = Table([
+        ["Line Item Description", "Currency / Rate", "Amount (INR)"],
+        [f"{mode} Ticket Fare ({ticket.origin_city} -> {ticket.dest_city})", f"{ticket.currency} (FX {ticket.fx_rate})", f"INR {amt:,.2f}"],
+        [f"Local City Transit ({transit})", getattr(ticket, "local_currency", None) or "INR", f"INR {cab:,.2f}"],
+        [f"Hotel Accommodation ({hotel})", getattr(ticket, "local_currency", None) or "INR", f"INR {stay:,.2f}"],
+        ["Taxable Base Subtotal", "-", f"INR {base_fare:,.2f}"],
+        ["CGST + SGST / IGST (5% Travel Services)", "5.0%", f"INR {gst:,.2f}"],
+        ["TOTAL INVOICE AMOUNT (PAID / CLAIMED)", "INR", f"INR {total:,.2f}"],
+    ], colWidths=[290, 118, 120])
+    fare_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#ecfdf5")),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    elements.append(fare_table)
+    elements.append(Spacer(1, 14))
+    elements.append(Paragraph("Certified Digital Tax Invoice for Corporate Audit & SOX Compliance.", sub_s))
+
+    doc.build(elements)
+    return buf.getvalue()
+
+
 def generate_employee_visitation_pdf_bytes(employee_id: str) -> bytes:
     """
     Generates a single-employee 2026 Visitation & Expense Dossier PDF using ReportLab.
@@ -2168,4 +2245,81 @@ def generate_employee_visitation_pdf_bytes(employee_id: str) -> bytes:
         return buf.getvalue()
     finally:
         session.close()
+
+
+def generate_sample_invoice_pdf_bytes(ticket, employee_name: str) -> bytes:
+    """Generates a realistic corporate travel tax invoice PDF for a ticket (ticket + cab + hotel)."""
+    from reportlab.lib.pagesizes import letter
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib import colors
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=42)
+    styles = getSampleStyleSheet()
+    title_s = ParagraphStyle("InvTitle", parent=styles["Heading1"], fontSize=16, textColor=colors.HexColor("#0f172a"), fontName="Helvetica-Bold")
+    sub_s = ParagraphStyle("InvSub", parent=styles["Normal"], fontSize=9.5, textColor=colors.HexColor("#475569"))
+
+    amt = float(ticket.amount_inr or 0.0)
+    cab = float(getattr(ticket, "cab_allowance_inr", 0.0) or 0.0)
+    stay = float(getattr(ticket, "stay_allowance_inr", 0.0) or 0.0)
+    total = amt + cab + stay
+    gst = round(total * 0.05, 2)
+    base_fare = round(total - gst, 2)
+    hotel = getattr(ticket, "hotel_name", None) or f"Executive Suites {ticket.dest_city}"
+    transit = getattr(ticket, "local_transit_mode", None) or "Corporate Cab"
+    mode = getattr(ticket, "travel_mode", None) or "Flight"
+
+    elements = [
+        Paragraph(f"CORPORATE TRAVEL TAX INVOICE — {ticket.ticket_id}", title_s),
+        Paragraph(f"Vendor / Channel: {ticket.booking_channel or 'Corporate Portal'} | GSTIN: 29AABCM1234F1Z5 | Status: {ticket.approval_status or 'APPROVED'}", sub_s),
+        Spacer(1, 14),
+    ]
+
+    info_table = Table([
+        ["Passenger Name", employee_name, "Employee ID", ticket.employee_id],
+        ["Itinerary Route", f"{ticket.origin_city} -> {ticket.dest_city}, {ticket.dest_country}", "Travel Mode", f"{mode} ({ticket.cabin_class})"],
+        ["Travel Dates", f"{ticket.travel_date} to {ticket.return_date or ticket.travel_date}", "Visited State", getattr(ticket, "dest_state", None) or ticket.dest_country],
+        ["Hotel Stay", f"{hotel} ({getattr(ticket, 'stay_nights', 2) or 2} Nights)", "Local Transit", transit],
+    ], colWidths=[105, 165, 95, 163])
+    info_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f1f5f9")),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    elements.append(info_table)
+    elements.append(Spacer(1, 16))
+
+    fare_table = Table([
+        ["Line Item Description", "Currency / Rate", "Amount (INR)"],
+        [f"{mode} Ticket Fare ({ticket.origin_city} -> {ticket.dest_city})", f"{ticket.currency} (FX {ticket.fx_rate})", f"INR {amt:,.2f}"],
+        [f"Local City Transit ({transit})", getattr(ticket, "local_currency", None) or "INR", f"INR {cab:,.2f}"],
+        [f"Hotel Accommodation ({hotel})", getattr(ticket, "local_currency", None) or "INR", f"INR {stay:,.2f}"],
+        ["Taxable Base Subtotal", "-", f"INR {base_fare:,.2f}"],
+        ["CGST + SGST / IGST (5% Travel Services)", "5.0%", f"INR {gst:,.2f}"],
+        ["TOTAL INVOICE AMOUNT (PAID / CLAIMED)", "INR", f"INR {total:,.2f}"],
+    ], colWidths=[290, 118, 120])
+    fare_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#ecfdf5")),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    elements.append(fare_table)
+    elements.append(Spacer(1, 14))
+    elements.append(Paragraph("Certified Digital Tax Invoice for Corporate Audit & SOX Compliance.", sub_s))
+
+    doc.build(elements)
+    return buf.getvalue()
 

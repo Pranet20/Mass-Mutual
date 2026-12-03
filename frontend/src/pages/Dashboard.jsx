@@ -322,6 +322,7 @@ export const Dashboard = ({ onNavigateToPowerBI }) => {
                   <th className="p-3">Employee Name</th>
                   <th className="p-3">Business Unit</th>
                   <th className="p-3">Route</th>
+                  <th className="p-3 text-center">Receipt / Invoice</th>
                   <th className="p-3 text-right">Amount (INR)</th>
                   <th className="p-3 text-center">Manager Approval Action</th>
                 </tr>
@@ -333,6 +334,30 @@ export const Dashboard = ({ onNavigateToPowerBI }) => {
                     <td className="p-3 font-bold text-slate-900 dark:text-white">{req.employee_name} ({req.employee_id})</td>
                     <td className="p-3 text-slate-600 dark:text-slate-300">{req.business_unit}</td>
                     <td className="p-3 text-slate-800 dark:text-slate-200 font-medium">{req.route}</td>
+                    <td className="p-3 text-center">
+                      {req.has_attachment ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await axios.get(`/api/tickets/${req.ticket_id}/attachment`, { responseType: 'blob' });
+                              const ctype = res.headers['content-type'] || 'application/pdf';
+                              const url = window.URL.createObjectURL(new Blob([res.data], { type: ctype }));
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                            } catch {
+                              alert('Unable to load attached invoice.');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-bold text-[11px] inline-flex items-center gap-1 hover:bg-blue-200 cursor-pointer"
+                          title={req.attachment_filename || 'View Attached Invoice'}
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>View Invoice</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">No Receipt</span>
+                      )}
+                    </td>
                     <td className="p-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹{req.amount_inr.toLocaleString('en-IN')}</td>
                     <td className="p-3 text-center">
                       <div className="flex items-center justify-center gap-2">

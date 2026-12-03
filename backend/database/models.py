@@ -312,6 +312,19 @@ class Complaint(Base):
     status = Column(String(50), default="OPEN")
     created_at = Column(DateTime, default=get_utc_now)
 
+
+class ClaimAttachment(Base):
+    __tablename__ = "claim_attachments"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ticket_id = Column(String(50), nullable=False, index=True)
+    employee_id = Column(String(50), nullable=False, index=True)
+    filename = Column(String(200), nullable=False)
+    content_type = Column(String(100), nullable=False, default="application/pdf")
+    file_data_b64 = Column(Text, nullable=False)
+    file_size = Column(Integer, default=0)
+    uploaded_at = Column(DateTime, default=get_utc_now)
+
 class UserAnalyticsEvent(Base):
     __tablename__ = "user_analytics_events"
     

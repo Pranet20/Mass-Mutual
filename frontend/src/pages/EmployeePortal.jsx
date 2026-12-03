@@ -24,6 +24,7 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
   const [amount, setAmount] = useState('1500');
   const [currency, setCurrency] = useState('USD');
   const [cabinClass, setCabinClass] = useState('Business');
+  const [receiptFile, setReceiptFile] = useState(null);
   const [requestMsg, setRequestMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -76,33 +77,57 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
     fetchPersonalData();
   }, [user?.employee_id]);
 
-  const handleCreateTicket = (e) => {
+  const handleViewAttachment = async (ticketId) => {
+    try {
+      const res = await axios.get(`/api/tickets/${ticketId}/attachment`, { responseType: 'blob' });
+      const contentType = res.headers['content-type'] || 'application/pdf';
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: contentType }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      alert('Unable to open attached receipt/invoice.');
+    }
+  };
+
+  const handleCreateTicket = async (e) => {
     e.preventDefault();
     setSubmitting(true);
+    setRequestMsg('');
 
-    axios.post('/api/tickets/create', {
-      employee_id: empId,
-      origin_city: origin,
-      origin_country: 'India',
-      dest_city: destination,
-      dest_country: destCountry,
-      issue_date: issueDate,
-      travel_date: travelDate,
-      return_date: returnDate,
-      amount: floatParse(amount),
-      currency: currency,
-      cabin_class: cabinClass,
-      booking_channel: 'Employee Portal'
-    })
-    .then(res => {
-      setRequestMsg(res.data.message);
+    try {
+      const res = await axios.post('/api/tickets/create', {
+        employee_id: empId,
+        origin_city: origin,
+        origin_country: 'India',
+        dest_city: destination,
+        dest_country: destCountry,
+        issue_date: issueDate,
+        travel_date: travelDate,
+        return_date: returnDate,
+        amount: floatParse(amount),
+        currency: currency,
+        cabin_class: cabinClass,
+        booking_channel: 'Employee Portal'
+      });
+
+      const createdTicketId = res.data?.ticket_id;
+      let msg = res.data?.message || 'Claim submitted!';
+      if (receiptFile && createdTicketId) {
+        const fd = new FormData();
+        fd.append('file', receiptFile);
+        await axios.post(`/api/tickets/${createdTicketId}/attachment`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        msg += ` Receipt '${receiptFile.name}' attached for Manager audit.`;
+      }
+
+      setRequestMsg(msg);
+      setReceiptFile(null);
       setSubmitting(false);
       fetchPersonalData();
-    })
-    .catch(() => {
+    } catch {
       setRequestMsg('Failed to submit claim.');
       setSubmitting(false);
-    });
+    }
   };
 
   const floatParse = (val) => {
@@ -532,6 +557,23 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                   </div>
                 </div>
 
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
+                    Attach Flight / Hotel Invoice or Receipt (PDF, JPG, PNG — SOX Audit)
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 dark:file:bg-blue-950 file:text-blue-700 dark:file:text-blue-300 file:font-bold cursor-pointer"
+                  />
+                  {receiptFile && (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+                      Attached: {receiptFile.name} ({Math.round(receiptFile.size / 1024)} KB)
+                    </p>
+                  )}
+                </div>
+
                 <button
                   type="submit"
                   disabled={submitting}
@@ -599,9 +641,22 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                         <tr key={t.ticket_id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50">
                           <td className="p-3">
                             <div className="font-mono font-bold text-blue-600 dark:text-blue-400">{t.ticket_id}</div>
-                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
-                              {t.travel_mode || 'Flight'}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              <span className="inline-block px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                                {t.travel_mode || 'Flight'}
+                              </span>
+                              {t.has_attachment && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewAttachment(t.ticket_id)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold hover:bg-emerald-200 cursor-pointer"
+                                  title={t.attachment_filename || 'View Tax Invoice PDF'}
+                                >
+                                  <FileText className="w-3 h-3" />
+                                  <span>Invoice</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
                           <td className="p-3 font-mono text-slate-600 dark:text-slate-300">{t.travel_date}</td>
                           <td className="p-3 text-slate-900 dark:text-white font-semibold">

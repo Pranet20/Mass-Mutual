@@ -5,6 +5,7 @@ import csv
 import json
 import uuid
 import time
+import base64
 import datetime
 import threading
 from contextlib import asynccontextmanager
@@ -22,7 +23,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from database.models import (
     init_db, SessionLocal, engine,
     FactTravelTicket, EmployeeMaster, CountryReference, FXRate,
-    ManualOverride, ManualOverrideAudit, PipelineBatchAudit, GovernanceAuditLog, QuarantinedRecord, User, Complaint,
+    ManualOverride, ManualOverrideAudit, PipelineBatchAudit, GovernanceAuditLog, QuarantinedRecord, User, Complaint, ClaimAttachment,
     UserAnalyticsEvent, AppCrashLog
 )
 from pipeline.validation import run_end_to_end_pipeline
@@ -48,6 +49,7 @@ from services.export import (
     generate_executive_audit_package_html,
     generate_executive_audit_package_pdf_bytes,
     generate_employee_visitation_pdf_bytes,
+    generate_sample_invoice_pdf_bytes,
     generate_pbit_template
 )
 from services.powerbi_service import (
@@ -96,12 +98,43 @@ def log_governance_event(session, action_type: str, actor_email: str, target_id:
         session.rollback()
 
 
+def ensure_sample_claim_invoices(session):
+    """Seeds realistic digital tax invoice PDFs for Rajesh Sharma (EMP-1001), Priya Nair (EMP-1002), and Ananya Verma (EMP-1003)."""
+    try:
+        ClaimAttachment.__table__.create(bind=engine, checkfirst=True)
+        if session.query(func.count(ClaimAttachment.id)).scalar() or 0 > 0:
+            return
+        for eid, default_name in [("EMP-1001", "Rajesh Sharma"), ("EMP-1002", "Priya Nair"), ("EMP-1003", "Ananya Verma")]:
+            tickets = (
+                session.query(FactTravelTicket)
+                .filter_by(employee_id=eid, travelled_flag="Y")
+                .order_by(FactTravelTicket.ticket_id.desc())
+                .limit(3)
+                .all()
+            )
+            for t in tickets:
+                pdf_bytes = generate_sample_invoice_pdf_bytes(t, t.employee_name or default_name)
+                session.add(ClaimAttachment(
+                    ticket_id=t.ticket_id,
+                    employee_id=eid,
+                    filename=f"Invoice_{t.ticket_id}_{eid}.pdf",
+                    content_type="application/pdf",
+                    file_data_b64=base64.b64encode(pdf_bytes).decode("ascii"),
+                    file_size=len(pdf_bytes),
+                ))
+        session.commit()
+    except Exception as e:
+        print(f"[SAMPLE INVOICE SEED NOTICE] {e}")
+        session.rollback()
+
+
 def ensure_database_populated(session):
     global _DB_POPULATED
     if _DB_POPULATED:
         return
     try:
         GovernanceAuditLog.__table__.create(bind=engine, checkfirst=True)
+        ClaimAttachment.__table__.create(bind=engine, checkfirst=True)
         mgr_user = session.query(User.id).filter_by(email="manager@travelintelligence.com").first()
         if not mgr_user:
             from seed_data import generate_all_data
@@ -116,6 +149,7 @@ def ensure_database_populated(session):
             if os.path.exists(raw_csv):
                 run_end_to_end_pipeline(raw_csv, force_reprocess=True)
         session.commit()
+        ensure_sample_claim_invoices(session)
         _DB_POPULATED = True
     except Exception as e:
         print(f"[AUTO-POPULATE NOTICE] {e}")
@@ -1422,10 +1456,13 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
         )
         
         override_reasons = {}
+        attachment_map = {}
         ticket_ids = [t.ticket_id for t in tickets]
         if ticket_ids:
             for ov in session.query(ManualOverride).filter(ManualOverride.ticket_id.in_(ticket_ids)).all():
                 override_reasons[ov.ticket_id] = ov.override_reason
+            for att_tid, att_name in session.query(ClaimAttachment.ticket_id, ClaimAttachment.filename).filter(ClaimAttachment.ticket_id.in_(ticket_ids)).all():
+                attachment_map[att_tid] = att_name
 
         ticket_details = [
             {
@@ -1444,6 +1481,8 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
                 "rejection_reason": t.rejection_reason or "None",
                 "override_applied": bool(t.override_applied) or (t.ticket_id in override_reasons),
                 "override_reason": override_reasons.get(t.ticket_id, ""),
+                "has_attachment": t.ticket_id in attachment_map,
+                "attachment_filename": attachment_map.get(t.ticket_id),
                 "amount_inr": t.amount_inr,
                 "booking_channel": t.booking_channel,
                 "cabin_class": t.cabin_class,
@@ -1623,7 +1662,13 @@ def get_pending_approvals(current_user: User = Depends(require_role(["manager", 
     pending_tickets = session.query(FactTravelTicket).filter(
         FactTravelTicket.approval_status.in_(["PENDING", "PENDING_APPROVAL"])
     ).order_by(FactTravelTicket.ticket_id.desc()).all()
-    
+
+    p_tids = [t.ticket_id for t in pending_tickets]
+    att_map = {}
+    if p_tids:
+        for att_tid, att_name in session.query(ClaimAttachment.ticket_id, ClaimAttachment.filename).filter(ClaimAttachment.ticket_id.in_(p_tids)).all():
+            att_map[att_tid] = att_name
+
     result = [
         {
             "ticket_id": t.ticket_id,
@@ -1636,12 +1681,81 @@ def get_pending_approvals(current_user: User = Depends(require_role(["manager", 
             "travel_date": t.travel_date,
             "cabin_class": t.cabin_class,
             "amount_inr": t.amount_inr,
-            "approval_status": t.approval_status
+            "approval_status": t.approval_status,
+            "has_attachment": t.ticket_id in att_map,
+            "attachment_filename": att_map.get(t.ticket_id),
         }
         for t in pending_tickets
     ]
     session.close()
     return result
+
+
+@app.post("/api/tickets/{ticket_id}/attachment")
+async def upload_ticket_attachment(
+    ticket_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    allowed_exts = {".pdf", ".jpg", ".jpeg", ".png"}
+    fname = (file.filename or "receipt.pdf").strip()
+    ext = os.path.splitext(fname)[1].lower()
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail="Only PDF, JPG, JPEG, or PNG receipts are supported.")
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Receipt file exceeds 5 MB limit.")
+
+    ctype_map = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+    ctype = ctype_map.get(ext, file.content_type or "application/octet-stream")
+
+    session = SessionLocal()
+    try:
+        ClaimAttachment.__table__.create(bind=engine, checkfirst=True)
+        t = session.query(FactTravelTicket).filter_by(ticket_id=ticket_id).first()
+        if not t:
+            raise HTTPException(status_code=404, detail="Ticket not found.")
+        if current_user.role == "employee" and current_user.employee_id and t.employee_id != current_user.employee_id:
+            raise HTTPException(status_code=403, detail="Access denied: cannot attach receipt to another employee's ticket.")
+
+        session.query(ClaimAttachment).filter_by(ticket_id=ticket_id).delete()
+        session.add(ClaimAttachment(
+            ticket_id=ticket_id,
+            employee_id=t.employee_id,
+            filename=fname,
+            content_type=ctype,
+            file_data_b64=base64.b64encode(raw).decode("ascii"),
+            file_size=len(raw),
+        ))
+        session.commit()
+        return {"status": "SUCCESS", "ticket_id": ticket_id, "filename": fname, "size": len(raw)}
+    finally:
+        session.close()
+
+
+@app.get("/api/tickets/{ticket_id}/attachment")
+def get_ticket_attachment(ticket_id: str, current_user: User = Depends(get_current_user)):
+    session = SessionLocal()
+    try:
+        att = session.query(ClaimAttachment).filter_by(ticket_id=ticket_id).order_by(ClaimAttachment.id.desc()).first()
+        if not att:
+            raise HTTPException(status_code=404, detail="No receipt or invoice attached for this ticket.")
+        if current_user.role == "employee" and current_user.employee_id and att.employee_id != current_user.employee_id:
+            raise HTTPException(status_code=403, detail="Access denied.")
+        raw = base64.b64decode(att.file_data_b64.encode("ascii"))
+        return Response(
+            content=raw,
+            media_type=att.content_type,
+            headers={
+                "Content-Disposition": f'inline; filename="{att.filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
+    finally:
+        session.close()
 
 @app.post("/api/manager/approvals/action")
 def manager_approval_action(req: ManagerApprovalAction, current_user: User = Depends(require_role(["manager", "admin"]))):
