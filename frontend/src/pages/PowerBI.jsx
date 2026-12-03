@@ -6,15 +6,19 @@ import {
   Code, Layers, Info, Check, AlertTriangle, FileSpreadsheet
 } from 'lucide-react';
 import { PowerBIReportEmbed } from '../components/PowerBIReportEmbed';
+import { StatCardSkeleton, ChartSkeleton } from '../components/LoadingSkeleton';
+import { ErrorAlert } from '../components/ErrorAlert';
 
 export const PowerBI = () => {
   const [selectedDaxIndex, setSelectedDaxIndex] = useState(0);
   const [liveAnalytics, setLiveAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(null);
   const [refreshToast, setRefreshToast] = useState('');
 
   const fetchAnalytics = () => {
     setLoading(true);
+    setFetchError(null);
     axios.get('/api/powerbi/analytics')
       .then(res => {
         setLiveAnalytics(res.data);
@@ -22,6 +26,7 @@ export const PowerBI = () => {
       })
       .catch(err => {
         console.error('Failed to load Power BI live analytics:', err);
+        setFetchError(err.response?.data?.detail || 'Unable to sync live Power BI warehouse metrics. Please retry.');
         setLoading(false);
       });
   };
@@ -59,28 +64,28 @@ export const PowerBI = () => {
       name: "Total Flown Spend",
       formula: 'Total Flown Spend = CALCULATE(SUM(vw_travel[amount_inr]), vw_travel[travelled_flag] = "Y")',
       description: "Calculates total net expenditure for all successfully completed/flown corporate tickets in INR.",
-      output: liveAnalytics?.kpis?.total_spend ? `₹${Math.round(liveAnalytics.kpis.total_spend).toLocaleString('en-IN')} INR` : "₹22,129,290 INR"
+      output: liveAnalytics?.kpis?.total_spend !== undefined ? `₹${Math.round(liveAnalytics.kpis.total_spend).toLocaleString('en-IN')} INR` : "Syncing..."
     },
     {
       id: 2,
       name: "Total Flown Bookings",
       formula: 'Total Flown Bookings = CALCULATE(COUNTROWS(vw_travel), vw_travel[travelled_flag] = "Y")',
       description: "Counts all flown passenger flight legs, strictly excluding cancellations, refunds, and voids.",
-      output: liveAnalytics?.kpis?.total_trips ? `${liveAnalytics.kpis.total_trips} Tickets` : "304 Tickets"
+      output: liveAnalytics?.kpis?.flown_tickets !== undefined ? `${liveAnalytics.kpis.flown_tickets} Tickets (${liveAnalytics.kpis.flown_trips} Trips)` : "Syncing..."
     },
     {
       id: 3,
       name: "Total Allocated Budget",
       formula: "Total Allocated Budget = SUM(vw_travel[quarterly_allowance_inr])",
       description: "Aggregates quarterly expenditure allowance caps allocated across business divisions.",
-      output: liveAnalytics?.kpis?.total_budget ? `₹${Math.round(liveAnalytics.kpis.total_budget).toLocaleString('en-IN')} INR` : "₹32,000,000 INR"
+      output: liveAnalytics?.kpis?.total_budget !== undefined ? `₹${Math.round(liveAnalytics.kpis.total_budget).toLocaleString('en-IN')} INR` : "Syncing..."
     },
     {
       id: 4,
       name: "Spend Budget Variance",
       formula: "Spend Budget Variance = [Total Allocated Budget] - [Total Flown Spend]",
       description: "Positive balance indicates under-budget fiscal reserve; negative flags budget overrun.",
-      output: liveAnalytics?.kpis?.budget_variance ? `₹${Math.round(liveAnalytics.kpis.budget_variance).toLocaleString('en-IN')} INR` : "+₹9,870,710 INR (Surplus)"
+      output: liveAnalytics?.kpis?.budget_variance !== undefined ? `₹${Math.round(liveAnalytics.kpis.budget_variance).toLocaleString('en-IN')} INR` : "Syncing..."
     },
     {
       id: 5,
@@ -221,7 +226,20 @@ export const PowerBI = () => {
 
       {/* Main Official Power BI Embedded Canvas */}
       <div className="space-y-4">
-        <PowerBIReportEmbed liveAnalytics={liveAnalytics} />
+        {loading && !liveAnalytics ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+            </div>
+            <ChartSkeleton />
+          </div>
+        ) : fetchError && !liveAnalytics ? (
+          <ErrorAlert message={fetchError} onRetry={fetchAnalytics} />
+        ) : (
+          <PowerBIReportEmbed liveAnalytics={liveAnalytics} />
+        )}
       </div>
 
       {/* Production DAX Measures & Data Model Specifications Studio */}
