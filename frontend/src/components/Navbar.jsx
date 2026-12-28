@@ -3,7 +3,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { Sun, Moon, ShieldCheck, User as UserIcon } from 'lucide-react';
 
-export const Navbar = ({ activeTab }) => {
+export const Navbar = ({ activeTab, menu }) => {
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
 
@@ -21,9 +21,10 @@ export const Navbar = ({ activeTab }) => {
   const isManager = user?.role === 'manager';
 
   return (
-    <header className="h-16 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 flex items-center justify-between transition-colors duration-200">
-      <div>
-        <h2 className="text-lg font-bold text-slate-800 dark:text-white capitalize">
+    <header className="min-h-16 shrink-0 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-2 sm:px-6 flex items-center justify-between transition-colors duration-200">
+      {menu}
+      <div className="flex-1">
+        <h2 className="text-sm sm:text-lg font-bold text-slate-800 dark:text-white capitalize">
           {titleMap[activeTab] || activeTab}
         </h2>
       </div>

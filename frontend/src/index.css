@@ -26,3 +26,10 @@
 .dark ::-webkit-scrollbar-thumb {
   background: #334155;
 }
+
+@media (max-width: 639px) {
+  .manager-workspace > .p-6 { padding: 0.75rem; }
+  .manager-workspace { overflow-wrap: anywhere; }
+  .manager-workspace :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+  .manager-workspace .grid > * { min-width: 0; }
+}
