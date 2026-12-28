@@ -101,6 +101,10 @@ export const Employees = () => {
     }
   };
 
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
+  useEffect(() => setPage(1), [search, filterType]);
+
   const filteredEmployees = employees.filter(e => {
     const matchesSearch =
       e.employee_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -117,6 +121,9 @@ export const Employees = () => {
     if (filterType === 'DUTY_OF_CARE') return e.live_status === 'On Trip' || e.live_status === 'Upcoming Trip' || e.flown_trips > 0;
     return true;
   });
+  const pages = Math.max(1, Math.ceil(filteredEmployees.length / pageSize));
+  const current = Math.min(page, pages);
+  const visibleEmployees = filteredEmployees.slice((current - 1) * pageSize, current * pageSize);
 
   const nullCount = employees.filter(e => e.is_allowance_null).length;
   const allocatedCount = employees.filter(e => !e.is_allowance_null).length;
@@ -228,7 +235,7 @@ export const Employees = () => {
         </div>
 
         {/* Filter Slicer Toggle */}
-        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setFilterType('ALL')}
@@ -283,7 +290,7 @@ export const Employees = () => {
 
       {/* Employee List Table */}
       <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" role="region" aria-label="Employee directory" tabIndex={0}>
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 font-semibold uppercase">
               <tr>
@@ -311,7 +318,7 @@ export const Employees = () => {
                 ))
               ) : fetchError ? (
                 <tr><td colSpan={7} className="p-6"><ErrorAlert message={fetchError} onRetry={fetchEmployees} /></td></tr>
-              ) : filteredEmployees.map((e) => (
+              ) : visibleEmployees.map((e) => (
                 <tr key={e.employee_id} className={`hover:bg-slate-50 dark:hover:bg-slate-700/50 ${e.is_allowance_null ? 'bg-amber-50/40 dark:bg-amber-950/20' : ''}`}>
                   <td className="px-3 py-3">
                     <div className="font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
@@ -403,6 +410,15 @@ export const Employees = () => {
             </tbody>
           </table>
         </div>
+        {!loading && pages > 1 && (
+          <nav aria-label="Employee pages" className="flex flex-wrap items-center justify-center gap-2 p-2 text-sm dark:text-white">
+            <button className="p-3 disabled:opacity-50" disabled={current === 1}
+              onClick={() => setPage(current - 1)}>Previous</button>
+            <span aria-live="polite">{current} / {pages}</span>
+            <button className="p-3 disabled:opacity-50" disabled={current === pages}
+              onClick={() => setPage(current + 1)}>Next</button>
+          </nav>
+        )}
       </div>
 
       {/* Single Employee Detail Modal */}

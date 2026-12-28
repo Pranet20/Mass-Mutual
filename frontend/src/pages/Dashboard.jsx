@@ -436,7 +436,7 @@ export const Dashboard = ({ onNavigateToPowerBI }) => {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={filteredByBU}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                <XAxis dataKey="business_unit" stroke={textColor} fontSize={11} interval={0} angle={-15} textAnchor="end" height={50} />
+                <XAxis dataKey="business_unit" stroke={textColor} fontSize={11} interval="preserveStartEnd" minTickGap={12} angle={-15} textAnchor="end" height={50} />
                 <YAxis stroke={textColor} fontSize={12} tickFormatter={(v) => tile2Metric === 'spend' ? `₹${v/1000}k` : `${v}`} />
                 <Tooltip contentStyle={{ backgroundColor: isDark ? '#1e293b' : '#ffffff', borderColor: gridColor, borderRadius: '8px' }} />
                 <Bar dataKey="val" name={tile2Metric === 'spend' ? 'Spend (INR)' : 'Bookings'} fill="#10b981" radius={[4, 4, 0, 0]} />

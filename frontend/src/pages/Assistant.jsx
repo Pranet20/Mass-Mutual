@@ -71,7 +71,7 @@ export const Assistant = () => {
   };
 
   return (
-    <div className="p-6 space-y-5 max-w-6xl mx-auto flex flex-col h-[calc(100vh-6rem)]">
+    <div className="p-6 space-y-5 max-w-6xl mx-auto flex flex-col h-full min-h-[36rem]">
       {/* Top Banner with Verified Enterprise Security Notice */}
       <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl border border-indigo-800/40">
         <div className="flex items-center gap-3.5">
@@ -107,7 +107,7 @@ export const Assistant = () => {
       {/* Main Governance Desk Canvas */}
       <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 flex-1 min-h-0 flex flex-col shadow-lg overflow-hidden">
         {/* Quick Query Pills */}
-        <div className="px-5 py-3 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 flex items-center gap-2 overflow-x-auto">
+        <div className="px-5 py-3 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 flex items-center gap-2 flex-wrap max-h-28 overflow-y-auto shrink-0">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 flex-shrink-0">
             <Sparkles className="w-3 h-3 text-indigo-500" />
             <span>Preset Queries:</span>
@@ -117,7 +117,7 @@ export const Assistant = () => {
               key={idx}
               type="button"
               onClick={() => executeQuery(sp.query)}
-              className="px-3 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 transition-all flex-shrink-0 shadow-2xs cursor-pointer"
+              className="px-3 py-2 rounded-full max-w-full text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 transition-all flex-shrink-0 shadow-2xs cursor-pointer"
             >
               {sp.label}
             </button>
@@ -181,7 +181,7 @@ export const Assistant = () => {
             placeholder="Ask governance questions (e.g., What is total spend? Division breakdown? Policy rules?)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="flex-1 px-4 py-2.5 text-xs sm:text-sm rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-xs"
+            className="min-w-0 flex-1 px-4 py-2.5 text-xs sm:text-sm rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-xs"
           />
           <button
             type="submit"

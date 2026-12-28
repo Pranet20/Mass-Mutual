@@ -16,6 +16,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File, Depends, Query, Header, status
 from fastapi.responses import JSONResponse, StreamingResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, text, case
@@ -2774,7 +2775,8 @@ def get_complaints(current_user: User = Depends(get_current_user)):
 # Serve Frontend static dist files if built
 frontend_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
 if os.path.exists(frontend_dist):
-    app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="static")
+    assets = StaticFiles(directory=frontend_dist, html=True)
+    app.mount("/", GZipMiddleware(assets, minimum_size=1024, compresslevel=5), name="static")
 
 if __name__ == "__main__":
     import uvicorn
