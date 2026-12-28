@@ -4,6 +4,7 @@ import random
 from datetime import datetime, timedelta
 from database.models import init_db, SessionLocal, User, EmployeeMaster, CountryReference, ManualOverride, ManualOverrideAudit, FXRate
 from services.auth import hash_password
+from services.runtime import local_mode
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -141,6 +142,8 @@ NAMED_EMPLOYEE_LOGINS = [
 ]
 
 def generate_all_data():
+    if not local_mode():
+        raise RuntimeError("Demo data generation is disabled outside local development and tests")
     init_db()
     session = SessionLocal()
 

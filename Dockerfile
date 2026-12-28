@@ -31,7 +31,6 @@ COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
 ENV PORT=8000
 ENV ENV=production
-ENV JWT_SECRET_KEY=corporate_travel_analytics_secure_jwt_secret_key_production_2026_enterprise
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

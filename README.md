@@ -79,7 +79,26 @@ cd Corporate-Travel-Analytics
 ```bash
 cp .env.example .env
 ```
-*(Configure `DATABASE_URL`, `JWT_SECRET_KEY`, and `ALLOWED_ORIGINS` in `.env`)*
+Export settings into the backend process. Compose reads its own `.env` file.
+Use a disposable local database for the demo commands below. The seed script
+replaces demo data. Never point it at a shared database.
+
+#### Production startup
+
+- Set `ENV=production` and configure `DATABASE_URL`, `ALLOWED_ORIGINS` and a
+  private `JWT_SECRET_KEY` shared by all replicas. Generate it once with
+  `python -c "import secrets; print(secrets.token_hex(32))"`. Rotate the old
+  published key and refresh existing sessions and signed feed URLs.
+- Compose also requires `POSTGRES_PASSWORD`. Match existing database credentials
+  and URL-encode special characters in connection URLs. The Bash GCP script
+  requires `DB_PASS` and `JWT_SECRET`. PowerShell requires `DbPass` and `JwtSecret`.
+- Startup initializes schema and missing views but preserves an existing
+  `vw_travel`. Apply reviewed migrations separately. Check `/ready` for table
+  and view access. Empty tables are valid. Provision real accounts and import
+  authorized data separately. Production never creates demo users or invoices.
+- Local development without a configured signing key uses a temporary key.
+  Restarting invalidates sessions. Only an empty local demo database is
+  automatically populated. Both `ENV` and `ENVIRONMENT` must be local if set.
 
 ### 3. Backend Setup & Single-Command Verification
 ```bash
