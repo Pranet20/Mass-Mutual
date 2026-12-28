@@ -25,6 +25,17 @@ RATE_LIMIT_MAX_ATTEMPTS = 15
 RATE_LIMIT_WINDOW_SECONDS = 60
 
 def check_login_rate_limit(client_ip: str = "default_client") -> None:
+    if os.getenv("REDIS_URL"):
+        from services.operations import permit_login
+        from redis import Redis, RedisError
+        try:
+            with Redis.from_url(os.environ["REDIS_URL"], socket_timeout=0.5, socket_connect_timeout=0.5) as client:
+                allowed = permit_login(client, client_ip, RATE_LIMIT_WINDOW_SECONDS, RATE_LIMIT_MAX_ATTEMPTS)
+        except RedisError as exc:
+            raise HTTPException(503, "Login temporarily unavailable") from exc
+        if not allowed:
+            raise HTTPException(429, "Too many login attempts. Please wait 60 seconds before trying again.")
+        return
     now = time.time()
     attempts = LOGIN_ATTEMPTS.get(client_ip, [])
     valid_attempts = [t for t in attempts if now - t < RATE_LIMIT_WINDOW_SECONDS]
@@ -96,20 +107,20 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token payload missing subject.")
     
     now = time.time()
-    cached = _USER_CACHE.get(email)
+    cached = _USER_CACHE.get(email) if not os.getenv("REDIS_URL") else None
     if cached and (now - cached[1]) < _USER_CACHE_TTL:
         return cached[0]
 
-    session = SessionLocal()
-    user = session.query(User).filter_by(email=email).first()
-    if user:
-        session.expunge(user)
-    session.close()
+    with SessionLocal() as session:
+        user = session.query(User).filter_by(email=email).first()
+        if user:
+            session.expunge(user)
     
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
 
-    _USER_CACHE[email] = (user, now)
+    if not os.getenv("REDIS_URL"):
+        _USER_CACHE[email] = (user, now)
     return user
 
 

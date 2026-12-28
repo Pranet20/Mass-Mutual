@@ -6,7 +6,10 @@ import { TableSkeleton } from '../components/LoadingSkeleton';
 import { ErrorAlert } from '../components/ErrorAlert';
 
 export const Employees = () => {
-  const [employees, setEmployees] = useState([]);
+  const [directory, setDirectory] = useState({});
+  const [page, setPage] = useState(1);
+  const [revision, refresh] = React.useReducer(n => n + 1, 0);
+  const fetchEmployees = () => refresh();
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
   const [search, setSearch] = useState('');
@@ -31,24 +34,28 @@ export const Employees = () => {
   const [importError, setImportError] = useState('');
   const [uploading, setUploading] = useState(false);
 
-  const fetchEmployees = () => {
+  useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
     setFetchError(null);
-    axios.get('/api/employees')
-      .then(res => {
-        setEmployees(res.data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error('Failed to load employees:', err);
-        setFetchError('Unable to load employee directory from database.');
-        setLoading(false);
-      });
-  };
-
-  useEffect(() => {
-    fetchEmployees();
-  }, []);
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await axios.get('/api/employees/page', {
+          params: { page, search, category: filterType },
+          signal: controller.signal
+        });
+        if (!controller.signal.aborted) setDirectory(data);
+      } catch {
+        if (!controller.signal.aborted) setFetchError('Could not load the employee directory.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, search ? 200 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [page, search, filterType, revision]);
 
   const handleAddEmployee = (e) => {
     e.preventDefault();
@@ -101,41 +108,17 @@ export const Employees = () => {
     }
   };
 
-  const [page, setPage] = useState(1);
-  const pageSize = 25;
-  useEffect(() => setPage(1), [search, filterType]);
-
-  const filteredEmployees = employees.filter(e => {
-    const matchesSearch =
-      e.employee_name.toLowerCase().includes(search.toLowerCase()) ||
-      e.employee_id.toLowerCase().includes(search.toLowerCase()) ||
-      e.business_unit.toLowerCase().includes(search.toLowerCase()) ||
-      e.department.toLowerCase().includes(search.toLowerCase()) ||
-      (e.current_location || '').toLowerCase().includes(search.toLowerCase()) ||
-      (e.current_hotel || '').toLowerCase().includes(search.toLowerCase()) ||
-      (e.live_status || '').toLowerCase().includes(search.toLowerCase());
-    
-    if (!matchesSearch) return false;
-    if (filterType === 'ALLOCATED') return !e.is_allowance_null;
-    if (filterType === 'NULL') return e.is_allowance_null;
-    if (filterType === 'DUTY_OF_CARE') return e.live_status === 'On Trip' || e.live_status === 'Upcoming Trip' || e.flown_trips > 0;
-    return true;
-  });
-  const pages = Math.max(1, Math.ceil(filteredEmployees.length / pageSize));
-  const current = Math.min(page, pages);
-  const visibleEmployees = filteredEmployees.slice((current - 1) * pageSize, current * pageSize);
-
-  const nullCount = employees.filter(e => e.is_allowance_null).length;
-  const allocatedCount = employees.filter(e => !e.is_allowance_null).length;
-  const dutyCount = employees.filter(e => e.live_status === 'On Trip' || e.live_status === 'Upcoming Trip' || e.flown_trips > 0).length;
+  const { items: visibleEmployees = [], page: current = 1, pages = 1,
+    total = 0, missing: nullCount = 0, allocated: allocatedCount = 0,
+    duty: dutyCount = 0, count = 0 } = directory;
 
   return (
     <div className="p-6 space-y-6">
       {/* Top Banner & Action Controls */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Corporate Employee Directory & Management</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Manage Verified Corporate Employees, Income Allowances & Governed Data Quality Rules</p>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Employee directory</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Review travel, allowances and missing records.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -178,7 +161,7 @@ export const Employees = () => {
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Total Corporate Headcount</p>
-            <h3 className="text-xl font-black text-slate-900 dark:text-white mt-0.5">{employees.length} Employees</h3>
+            <h3 className="text-xl font-black text-slate-900 dark:text-white mt-0.5">{total} Employees</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">Active Master Records</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
@@ -229,7 +212,7 @@ export const Employees = () => {
             type="text"
             placeholder="Search by Employee Name, ID, Business Unit, or Department..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            maxLength={150} aria-label="Search employees" onChange={(e) => { setPage(1); setSearch(e.target.value); }}
             className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs focus:outline-none"
           />
         </div>
@@ -238,19 +221,19 @@ export const Employees = () => {
         <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
           <button
             type="button"
-            onClick={() => setFilterType('ALL')}
+            onClick={() => { setPage(1); setFilterType('ALL'); }}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               filterType === 'ALL'
                 ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm font-bold'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            All Employees ({employees.length})
+            All Employees ({total})
           </button>
 
           <button
             type="button"
-            onClick={() => setFilterType('ALLOCATED')}
+            onClick={() => { setPage(1); setFilterType('ALLOCATED'); }}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               filterType === 'ALLOCATED'
                 ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm font-bold'
@@ -262,7 +245,7 @@ export const Employees = () => {
 
           <button
             type="button"
-            onClick={() => setFilterType('NULL')}
+            onClick={() => { setPage(1); setFilterType('NULL'); }}
             className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 ${
               filterType === 'NULL'
                 ? 'bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-400 shadow-sm font-bold'
@@ -275,7 +258,7 @@ export const Employees = () => {
 
           <button
             type="button"
-            onClick={() => setFilterType('DUTY_OF_CARE')}
+            onClick={() => { setPage(1); setFilterType('DUTY_OF_CARE'); }}
             className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 ${
               filterType === 'DUTY_OF_CARE'
                 ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm font-bold'
@@ -318,6 +301,13 @@ export const Employees = () => {
                 ))
               ) : fetchError ? (
                 <tr><td colSpan={7} className="p-6"><ErrorAlert message={fetchError} onRetry={fetchEmployees} /></td></tr>
+              ) : !visibleEmployees.length ? (
+                <tr><td colSpan={7} className="p-8 text-center text-sm text-slate-500">
+                  No matching employees.
+                  <button className="ml-2 text-blue-600 underline" onClick={() => {
+                    setPage(1); setSearch(''); setFilterType('ALL');
+                  }}>Clear filters</button>
+                </td></tr>
               ) : visibleEmployees.map((e) => (
                 <tr key={e.employee_id} className={`hover:bg-slate-50 dark:hover:bg-slate-700/50 ${e.is_allowance_null ? 'bg-amber-50/40 dark:bg-amber-950/20' : ''}`}>
                   <td className="px-3 py-3">
@@ -410,11 +400,11 @@ export const Employees = () => {
             </tbody>
           </table>
         </div>
-        {!loading && pages > 1 && (
+        {!loading && !fetchError && pages > 1 && (
           <nav aria-label="Employee pages" className="flex flex-wrap items-center justify-center gap-2 p-2 text-sm dark:text-white">
             <button className="p-3 disabled:opacity-50" disabled={current === 1}
               onClick={() => setPage(current - 1)}>Previous</button>
-            <span aria-live="polite">{current} / {pages}</span>
+            <span aria-live="polite">{current} / {pages} · {count} results</span>
             <button className="p-3 disabled:opacity-50" disabled={current === pages}
               onClick={() => setPage(current + 1)}>Next</button>
           </nav>

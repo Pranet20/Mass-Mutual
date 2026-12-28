@@ -33,3 +33,18 @@
   .manager-workspace :is(input, select, textarea) { min-width: 0; max-width: 100%; }
   .manager-workspace .grid > * { min-width: 0; }
 }
+
+.manager-workspace :is(button, input, select):focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes workspace-enter {
+    from { opacity: 0.65; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .manager-workspace > div, dialog[open] > aside {
+    animation: workspace-enter 160ms ease-out;
+  }
+  .manager-workspace nav button:active:not(:disabled) { transform: translateY(1px); }
+}
