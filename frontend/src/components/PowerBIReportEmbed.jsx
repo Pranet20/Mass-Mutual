@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { watchReport } from './embedSession';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { models } from 'powerbi-client';
 import { PowerBIEmbed } from 'powerbi-client-react';
@@ -86,8 +87,11 @@ const CURRENCY_DATA = [
 
 export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
   const [embedConfig, setEmbedConfig] = useState(null);
-  const [embedStatus, setEmbedStatus] = useState('fallback_ready'); // 'fallback_ready' or 'ready'
-  const [reportObj, setReportObj] = useState(null);
+  const [embedStatus, setEmbedStatus] = useState('loading');
+  const report = useRef(null);
+  const stop = useRef(null);
+  const [attempt, setAttempt] = useState(0);
+  const [rendered, setRendered] = useState(false);
   const [simActivePage, setSimActivePage] = useState('page1');
   const [downloadingPBIX, setDownloadingPBIX] = useState(false);
 
@@ -130,20 +134,35 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
   };
 
   useEffect(() => {
-    axios.get('/api/powerbi/embed-config')
-      .then(res => {
-        const data = res.data;
-        setEmbedConfig(data);
-        if (data.status === 'ready' && data.embed_token && data.embed_url) {
-          setEmbedStatus('ready');
-        } else {
-          setEmbedStatus('fallback_ready');
-        }
-      })
-      .catch(() => {
+    setEmbedStatus('loading');
+    setRendered(false);
+    report.current = null;
+    stop.current = watchReport({
+      request: signal => axios.get('/api/powerbi/embed-config', { signal, timeout: 35000 }).then(r => r.data),
+      report: () => report.current,
+      ready: config => {
+        setRendered(false);
+        setEmbedConfig(config);
+        setEmbedStatus('ready');
+      },
+      fallback: url => {
+        setEmbedConfig(url ? { web_report_url: url } : null);
         setEmbedStatus('fallback_ready');
-      });
-  }, []);
+      }
+    });
+    return stop.current;
+  }, [attempt]);
+
+  const events = useMemo(() => new Map([
+    ['rendered', () => setRendered(true)],
+    ['error', () => {
+      stop.current?.();
+      setEmbedConfig(null);
+      setEmbedStatus('fallback_ready');
+    }]
+  ]), []);
+
+  if (embedStatus === 'loading') return <p role="status">Connecting to Power BI…</p>;
 
   const handleOpenPowerBIStudio = async () => {
     try {
@@ -169,7 +188,7 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
         <div className="px-5 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-xs">
           <div className="flex items-center gap-2 text-white font-bold">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Live Microsoft Power BI Embedded Canvas (DirectQuery vw_travel)</span>
+            <span>{rendered ? 'Microsoft Power BI · Report rendered' : 'Loading Microsoft Power BI…'}</span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -183,7 +202,7 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
               </button>
             )}
             <button
-              onClick={() => reportObj && reportObj.fullscreen()}
+              onClick={() => report.current?.fullscreen()}
               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer"
               title="Fullscreen Mode"
             >
@@ -194,6 +213,7 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
 
         <div className="w-full h-[720px] bg-slate-950">
           <PowerBIEmbed
+            eventHandlers={events}
             embedConfig={{
               type: 'report',
               id: embedConfig.report_id,
@@ -210,7 +230,7 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
             }}
             cssClassName="w-full h-full border-0"
             getEmbeddedComponent={(embeddedReport) => {
-              setReportObj(embeddedReport);
+              report.current = embeddedReport;
             }}
           />
         </div>
@@ -234,7 +254,8 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
         </div>
         <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono">
           <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-          <span>Live DirectQuery Synchronized</span>
+          <button className="underline text-white" onClick={() => setAttempt(n => n + 1)}>Retry Power BI</button>
+          <span role="status">Power BI unavailable · App dashboard includes sample data</span>
         </div>
       </div>
 
@@ -247,7 +268,7 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
               <h4 className="text-white font-black text-base flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-amber-400"></span>
                 <span>
-                  {simActivePage === 'page1' && 'Page 1: Executive Spend Overview (vw_travel DirectQuery)'}
+                  {simActivePage === 'page1' && 'Page 1: Executive Spend Overview (app dashboard)'}
                   {simActivePage === 'page2' && 'Page 2: Travel & Route Analytics (Corridors & Cabin Breakdown)'}
                   {simActivePage === 'page3' && 'Page 3: Business Group Analytics (Hierarchical Cross-Filtering)'}
                   {simActivePage === 'page4' && 'Page 4: Policy Compliance & Governance (39 Exceptions Audited)'}

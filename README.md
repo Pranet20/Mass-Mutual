@@ -1,8 +1,6 @@
 # Airline Data Pipeline Build and Analytics Platform
 
 [![CI Pipeline](https://github.com/Pranet20/Mass-Mutual/actions/workflows/ci.yml/badge.svg)](https://github.com/Pranet20/Mass-Mutual/actions/workflows/ci.yml)
-[![Tests: 61 Passed](https://img.shields.io/badge/Tests-61%20Passed-brightgreen)](TESTING_REPORT.md)
-[![Verification: 20/20 Checks](https://img.shields.io/badge/Verification-20%2F20%20Checks%20Passed-brightgreen)](PRODUCTION_READINESS.md)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18.x-61dafb.svg)](https://reactjs.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)](https://www.postgresql.org)
@@ -19,10 +17,10 @@ An enterprise-grade multi-tier ETL, data warehousing, and business intelligence 
 - 🎯 **Requirements Traceability Matrix (54 Specs)**: [`REQUIREMENTS_TRACEABILITY.md`](./REQUIREMENTS_TRACEABILITY.md)
 - 💰 **KPI & Financial Reconciliation (₹0.00 Variance)**: [`KPI_RECONCILIATION.md`](./KPI_RECONCILIATION.md)
 - 📖 **Governed Data Dictionary (37 Columns)**: [`DATA_DICTIONARY.md`](./DATA_DICTIONARY.md)
-- 🧪 **Test Execution Report (61 Tests Passed)**: [`TESTING_REPORT.md`](./TESTING_REPORT.md)
+- 🧪 **Historical test execution report**: [`TESTING_REPORT.md`](./TESTING_REPORT.md)
 - 🛡️ **Application Security Review**: [`SECURITY_REVIEW.md`](./SECURITY_REVIEW.md)
 - 📊 **Power BI Dual-Asset Architecture**: [`POWERBI_STATUS.md`](./POWERBI_STATUS.md)
-- 🚀 **Production Readiness Scorecard (20/20 Checks)**: [`PRODUCTION_READINESS.md`](./PRODUCTION_READINESS.md)
+- 🚀 **Historical readiness scorecard**: [`PRODUCTION_READINESS.md`](./PRODUCTION_READINESS.md)
 - 📝 **Changelog & Audit Fixes**: [`CHANGELOG_AUDIT_FIXES.md`](./CHANGELOG_AUDIT_FIXES.md)
 
 ---
@@ -125,22 +123,23 @@ Run all automated unit, integration, and security tests:
 ```bash
 pytest
 ```
-```text
-============================= 61 passed in 44.62s =============================
+```bash
+(cd frontend && npm ci && node --test tests/*.test.js && npm run build)
 ```
 
 Run the master 20-point production verification checklist:
 ```bash
 python scripts/verify_production_readiness.py
 ```
-```text
-VERIFICATION SUMMARY: 20/20 CHECKS PASSED (100% Target)
-ALL 20 PRODUCTION READINESS CHECKS CONFIRMED! READY FOR CLIENT PANEL PRESENTATION.
-```
+See the CI workflow for the current revision. Historical test reports describe their original snapshots.
 
 ---
 
 ## 📊 Power BI & Governed BI Reporting
+
+The Power BI Desktop report runs separately. Browser embedding still needs acceptance in a configured Microsoft tenant. The React dashboard is a fallback that can combine warehouse metrics with sample values. It does not demonstrate a live Power BI connection.
+
+The client requests a fresh embed token before expiry. The report must emit a rendered event before the dashboard reports success. If the SDK fails or the token expires, use **Retry Power BI**. See [operational checks](docs/REPORT_OPERATIONS.md) for validation steps.
 
 The governed view **`vw_travel`** exposes 37 standardized attributes:
 

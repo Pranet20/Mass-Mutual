@@ -1,4 +1,6 @@
 # Enterprise PS-04 Corporate Travel Analytics Pipeline
+
+> Historical snapshot. The Desktop report works separately. Live web embedding awaits tenant acceptance. See [current operational checks](REPORT_OPERATIONS.md).
 ## Final Production Readiness & Enterprise Deliverable Audit Report
 
 **Project**: End-to-End Corporate Travel Analytics Pipeline (Raw Tickets → Warehouse View → Dashboard)  

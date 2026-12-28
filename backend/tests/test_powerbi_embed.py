@@ -262,4 +262,11 @@ def test_configure_and_launch_desktop_endpoints(auth_headers):
     assert l_data["expected_rows"] == 414
     assert l_data["expected_trips"] == 300
 
-
+@pytest.mark.parametrize("mode", ["ready", "fallback_ready"])
+def test_embed_response_is_never_cached(auth_headers, mode):
+    payload = {"status": mode, "embed_token": "test-only" if mode == "ready" else None}
+    with patch.object(main, "get_powerbi_embed_config", return_value=payload):
+        result = client.get("/api/powerbi/embed-config", headers=auth_headers)
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.json() == payload
