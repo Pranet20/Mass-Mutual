@@ -27,3 +27,10 @@ jobs:
           curl --retry 20 --retry-delay 2 --retry-all-errors -fsS http://127.0.0.1:8000/ready
           export LOAD_TOKEN="$(python -c 'from services.auth import create_access_token; print(create_access_token({"sub":"manager@travelintelligence.com", "role":"manager"}))')"
           python scripts/check_load.py
+  replica-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify disposable replica failover and metrics
+        run: bash ops/smoke.sh

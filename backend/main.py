@@ -2520,37 +2520,55 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
             FactTravelTicket.travelled_flag,
             FactTravelTicket.trip_classification,
             FactTravelTicket.trip_id
-        ).all()
+        ).yield_per(500)
         employees = session.query(EmployeeMaster.business_unit, EmployeeMaster.quarterly_allowance_inr).yield_per(500)
         quarantined_count = session.query(QuarantinedRecord).count()
-        
+
         # Budgets by BU: authoritative allowances only (never invent defaults)
         bu_budgets = {}
         for emp in employees:
             bu = emp.business_unit or "General"
             allowance = float(emp.quarterly_allowance_inr) if emp.quarterly_allowance_inr is not None else 0.0
             bu_budgets[bu] = bu_budgets.get(bu, 0.0) + allowance
-            
+
         total_budget = sum(bu_budgets.values())
-        
-        flown_tickets = [t for t in tickets if t.travelled_flag == 'Y']
-        total_spend = sum(float(t.amount_inr or 0.0) for t in flown_tickets)
-        total_flown_legs = len(flown_tickets)
-        total_tickets = len(tickets)
-        distinct_flown_trips = len(set(t.trip_id for t in flown_tickets if t.trip_id))
-        total_distinct_trips = len(set(t.trip_id for t in tickets if t.trip_id))
-        budget_variance = total_budget - total_spend
-        variance_pct = (budget_variance / total_budget * 100) if total_budget > 0 else 0.0
-        avg_fare = round(total_spend / distinct_flown_trips) if distinct_flown_trips > 0 else 0
-        
+
         # Divisional aggregates (Trip Grain + Leg Count)
         bu_groups = {}
         bu_trips_map = {}
         for bu, b in bu_budgets.items():
             bu_groups[bu] = {"name": bu, "budget": round(b, 2), "spend": 0.0, "trips": 0, "legs": 0}
             bu_trips_map[bu] = set()
-            
-        for t in flown_tickets:
+
+        # Retain only identifiers, bucket totals and packed fare values. Calling
+        # sum on fares in source order preserves the original floating point rules.
+        from array import array
+        fares = array("d")
+        by_class = {name: array("d") for name in ("Domestic", "Cross-Border", "Multi-Country")}
+        route_buckets, route_trips_map, class_buckets, month_spend = {}, {}, {}, {}
+        all_trips, flown_trips, channels, travelers = set(), set(), set(), set()
+        domestic_economy = international_business = total_tickets = 0
+        for t in tickets:
+            total_tickets += 1
+            if t.trip_id:
+                all_trips.add(t.trip_id)
+            if t.booking_channel:
+                channels.add(t.booking_channel)
+            if t.employee_id:
+                travelers.add(t.employee_id)
+            if t.travelled_flag != "Y":
+                continue
+            if t.trip_id:
+                flown_trips.add(t.trip_id)
+            fare = float(t.amount_inr or 0.0)
+            fares.append(fare)
+            if t.trip_classification in by_class:
+                by_class[t.trip_classification].append(fare)
+                if t.trip_classification == "Domestic":
+                    domestic_economy += int(t.cabin_class == "Economy")
+                else:
+                    international_business += int(t.cabin_class == "Business")
+
             bu = t.business_unit or "Other"
             if bu not in bu_groups:
                 bu_groups[bu] = {"name": bu, "budget": 0.0, "spend": 0.0, "trips": 0, "legs": 0}
@@ -2559,30 +2577,6 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
             bu_groups[bu]["legs"] += 1
             bu_trips_map[bu].add(t.trip_id)
 
-        for bu, d in bu_groups.items():
-            d["trips"] = len(bu_trips_map.get(bu, set()))
-            
-        bu_matrix = []
-        for bu, d in sorted(bu_groups.items(), key=lambda x: x[1]["spend"], reverse=True):
-            b = d["budget"]
-            s = d["spend"]
-            v = b - s
-            u = (s / b * 100) if b > 0 else 0.0
-            bu_matrix.append({
-                "name": bu,
-                "budget": round(b, 2),
-                "spend": round(s, 2),
-                "variance": round(v, 2),
-                "utilization_pct": round(u, 1),
-                "trips": d["trips"],
-                "legs": d["legs"],
-                "status": "Under Cap" if u < 85 else "High Utilization"
-            })
-            
-        # Route Corridors & Volumes (Distinct Trips & Legs)
-        route_buckets = {}
-        route_trips_map = {}
-        for t in flown_tickets:
             orig = t.origin_city or "Unknown"
             dest = t.dest_city or "Unknown"
             r_key = f"{orig[:3].upper()} → {dest[:3].upper()}"
@@ -2601,49 +2595,63 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
             route_buckets[r_key]["spend"] += float(t.amount_inr or 0.0)
             route_buckets[r_key]["legs"] += 1
             route_trips_map[r_key].add(t.trip_id)
-            
+
+            c = t.trip_classification or "Domestic"
+            class_buckets[c] = class_buckets.get(c, 0.0) + float(t.amount_inr or 0.0)
+            m = t.travel_date[:7] if (t.travel_date and len(t.travel_date) >= 7) else "2026-01"
+            month_spend[m] = month_spend.get(m, 0.0) + float(t.amount_inr or 0.0)
+
+
+        total_spend = sum(fares)
+        total_flown_legs = len(fares)
+        distinct_flown_trips = len(flown_trips)
+        total_distinct_trips = len(all_trips)
+        active_employees = len(travelers)
+        domestic = len(by_class["Domestic"])
+        international = len(by_class["Cross-Border"]) + len(by_class["Multi-Country"])
+        dom_compliance_pct = round(domestic_economy / domestic * 100, 1) if domestic else 100.0
+        cb_biz_util_pct = round(international_business / international * 100, 1) if international else 66.7
+        dom_spend = sum(by_class["Domestic"])
+        cb_spend = sum(by_class["Cross-Border"])
+        mc_spend = sum(by_class["Multi-Country"])
+        budget_variance = total_budget - total_spend
+        variance_pct = (budget_variance / total_budget * 100) if total_budget > 0 else 0.0
+        avg_fare = round(total_spend / distinct_flown_trips) if distinct_flown_trips > 0 else 0
+
+        for bu, d in bu_groups.items():
+            d["trips"] = len(bu_trips_map.get(bu, set()))
+
+        bu_matrix = []
+        for bu, d in sorted(bu_groups.items(), key=lambda x: x[1]["spend"], reverse=True):
+            b = d["budget"]
+            s = d["spend"]
+            v = b - s
+            u = (s / b * 100) if b > 0 else 0.0
+            bu_matrix.append({
+                "name": bu,
+                "budget": round(b, 2),
+                "spend": round(s, 2),
+                "variance": round(v, 2),
+                "utilization_pct": round(u, 1),
+                "trips": d["trips"],
+                "legs": d["legs"],
+                "status": "Under Cap" if u < 85 else "High Utilization"
+            })
+
         for r_key, r in route_buckets.items():
             r["trips"] = len(route_trips_map[r_key])
-            
+
         sorted_routes = sorted(route_buckets.values(), key=lambda x: x["spend"], reverse=True)[:15]
         for r in sorted_routes:
             r["spend"] = round(r["spend"], 2)
-        
-        # Classification split
-        class_buckets = {}
-        for t in flown_tickets:
-            c = t.trip_classification or "Domestic"
-            class_buckets[c] = class_buckets.get(c, 0.0) + float(t.amount_inr or 0.0)
+
         class_split = [{"name": k, "value": round(v, 2)} for k, v in class_buckets.items()]
-        
-        # Monthly trend
-        month_spend = {}
-        for t in flown_tickets:
-            m = t.travel_date[:7] if (t.travel_date and len(t.travel_date) >= 7) else "2026-01"
-            month_spend[m] = month_spend.get(m, 0.0) + float(t.amount_inr or 0.0)
-            
+
         sorted_months = sorted(month_spend.keys())
         monthly_trend = [
             {"month": m, "spend": round(month_spend[m], 2), "budget": round(total_budget / 4, 2)}
             for m in sorted_months
         ]
-        
-        # Policy Compliance
-        dom_flown = [t for t in flown_tickets if t.trip_classification == "Domestic"]
-        dom_econ = [t for t in dom_flown if t.cabin_class == "Economy"]
-        dom_compliance_pct = round((len(dom_econ) / len(dom_flown) * 100), 1) if dom_flown else 100.0
-        
-        cb_flown = [t for t in flown_tickets if t.trip_classification in ("Cross-Border", "Multi-Country")]
-        cb_biz = [t for t in cb_flown if t.cabin_class == "Business"]
-        cb_biz_util_pct = round((len(cb_biz) / len(cb_flown) * 100), 1) if cb_flown else 66.7
-        
-        channels = set(t.booking_channel for t in tickets if t.booking_channel)
-        active_employees = len(set(t.employee_id for t in tickets if t.employee_id))
-        
-        # Spend classifications
-        dom_spend = sum(float(t.amount_inr or 0.0) for t in dom_flown)
-        cb_spend = sum(float(t.amount_inr or 0.0) for t in flown_tickets if t.trip_classification == "Cross-Border")
-        mc_spend = sum(float(t.amount_inr or 0.0) for t in flown_tickets if t.trip_classification == "Multi-Country")
 
         # Authoritative FX Rates from fx_rates table
         fx_rates_db = session.query(FXRate).all()
