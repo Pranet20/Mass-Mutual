@@ -238,3 +238,10 @@ The governed view **`vw_travel`** exposes 37 standardized attributes:
 
 ## 📜 License
 Licensed under the Apache 2.0 License.
+
+### Scaling and recovery
+
+The default single-server setup still works without Redis. The optional
+[operations guide](ops/README.md) covers two replicas with PostgreSQL, Redis,
+HAProxy, Prometheus and Grafana. It includes the read workload, manual rollout,
+readiness checks and rollback procedure. Pull requests do not deploy services.
