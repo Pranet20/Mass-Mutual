@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import csv
@@ -30,7 +31,7 @@ def is_valid_date_format(date_str: str) -> bool:
             pass
     return False
 
-def ingest_raw_tickets(file_path: str = None) -> tuple:
+def ingest_raw_tickets(file_path: str = None, *, session=None) -> tuple:
     """
     Ingests raw ticketing CSV into StagingTicket table with Bad-Record Quarantine.
     Computes source_file_hash (SHA-256), canonical record_hash (SHA-256),
@@ -46,7 +47,9 @@ def ingest_raw_tickets(file_path: str = None) -> tuple:
     source_filename = os.path.basename(file_path)
     source_file_hash = compute_file_hash(file_path)
     batch_id = f"BATCH_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f')}"
-    session = SessionLocal()
+    if session is None:
+        with SessionLocal.begin() as owned:
+            return ingest_raw_tickets(file_path, session=owned)
 
     valid_count = 0
     quarantined_count = 0
@@ -117,7 +120,7 @@ def ingest_raw_tickets(file_path: str = None) -> tuple:
             # Quarantine Validation 3: Invalid Non-Numeric or Negative Amount
             try:
                 amt = float(raw_amount)
-                if amt < 0:
+                if not math.isfinite(amt) or amt < 0:
                     raise ValueError("Negative amount")
             except (ValueError, TypeError):
                 q_rec = QuarantinedRecord(
@@ -183,7 +186,6 @@ def ingest_raw_tickets(file_path: str = None) -> tuple:
             session.add(staging_obj)
             valid_count += 1
 
-    session.commit()
-    session.close()
+    session.flush()
 
     return batch_id, valid_count, source_filename, source_file_hash, quarantined_count

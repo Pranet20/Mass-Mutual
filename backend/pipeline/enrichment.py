@@ -134,13 +134,15 @@ def _derive_visitation_details(t):
         "local_currency": local_curr,
     }
 
-def enrich_ticket_data(batch_id: str = None) -> list:
+def enrich_ticket_data(batch_id: str = None, *, session=None) -> list:
     """
     SCD Type-2 Temporal Enrichment:
     Enriches travel tickets with EmployeeMaster attributes based on travel_date fitting
     within effective_start_date and effective_end_date boundaries.
     """
-    session = SessionLocal()
+    if session is None:
+        with SessionLocal.begin() as owned:
+            return enrich_ticket_data(batch_id, session=owned)
     query = session.query(CleansedTicket)
     if batch_id:
         query = query.filter_by(batch_id=batch_id)
@@ -218,7 +220,6 @@ def enrich_ticket_data(batch_id: str = None) -> list:
             "source_file": t.source_file
         })
         
-    session.close()
     return enriched_records
 
 if __name__ == "__main__":

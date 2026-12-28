@@ -1,4 +1,7 @@
 import os
+import logging
+import tempfile
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import sys
 import io
 import csv
@@ -26,6 +29,7 @@ from database.models import (
     ManualOverride, ManualOverrideAudit, PipelineBatchAudit, GovernanceAuditLog, QuarantinedRecord, User, Complaint, ClaimAttachment,
     UserAnalyticsEvent, AppCrashLog
 )
+from pipeline.cleansing import get_applicable_fx_rate, standardize_iso_date
 from pipeline.validation import run_end_to_end_pipeline
 from services.auth import (
     authenticate_user, register_user, create_access_token,
@@ -59,6 +63,7 @@ from services.powerbi_service import (
 )
 from services.test_runner import execute_automated_system_tests
 
+logger = logging.getLogger(__name__)
 _DB_POPULATED = False
 _API_CACHE = {}
 _API_CACHE_LOCK = threading.Lock()
@@ -378,7 +383,7 @@ class CreateTicketRequest(BaseModel):
     issue_date: str
     travel_date: str
     return_date: str
-    amount: float = Field(gt=0, description="Amount must be positive")
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2, description="Amount must be positive")
     currency: str = "INR"
     cabin_class: str = "Economy"
     booking_channel: str = "Corporate Portal"
@@ -1201,160 +1206,78 @@ def export_duty_of_care_csv(current_user: User = Depends(require_role(["manager"
         headers={"Content-Disposition": 'attachment; filename="Duty_of_Care_Traveler_Roster.csv"'},
     )
 
+def _csv_rows(raw, required):
+    try:
+        reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")), strict=True)
+        fields = reader.fieldnames or []
+        if not required.issubset(fields) or len(fields) != len(set(fields)) or "" in fields:
+            raise HTTPException(422, "Use unique columns including " + ", ".join(sorted(required)))
+        rows = []
+        for row in reader:
+            if None in row or None in row.values():
+                raise HTTPException(422, f"Row {reader.line_num}: incorrect column count.")
+            rows.append({key: value.strip() for key, value in row.items()})
+    except (UnicodeError, csv.Error) as exc:
+        raise HTTPException(422, "Expected a valid UTF-8 CSV file.") from exc
+    if not rows:
+        raise HTTPException(422, "CSV contains no data rows.")
+    return rows
+
+
+def _allowance(raw, line):
+    if not raw:
+        return None
+    try:
+        value = Decimal(raw)
+        if not value.is_finite() or value < 0 or value >= 10**16 or value != value.quantize(Decimal("0.01")):
+            raise ValueError
+        return value
+    except (ValueError, InvalidOperation) as exc:
+        raise HTTPException(422, f"Row {line}: invalid quarterly_allowance_inr.") from exc
+
+
 @app.post("/api/employees/upload-csv")
 def upload_employee_csv(file: UploadFile = File(...), current_user: User = Depends(require_role(["manager", "admin"]))):
-    """
-    Non-destructive UPSERT: Updates existing employee records or inserts new ones.
-    Never wipes the entire employee database.
-    """
-    raw_bytes = validate_uploaded_csv(file, max_size_mb=10)
-    contents = raw_bytes.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(contents))
-    fieldnames = set(reader.fieldnames or [])
-    if "ticket_id" in fieldnames and "quarterly_allowance_inr" not in fieldnames:
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file appears to be a travel ticket CSV (contains 'ticket_id' without 'quarterly_allowance_inr'). Please upload ticket CSVs on the Pipeline page."
-        )
-    
-    session = SessionLocal()
-    upserted_count = 0
-    created_count = 0
-    
-    for row in reader:
-        emp_id = (row.get("employee_id") or "").strip()
-        if not emp_id:
-            continue
-
-        existing = session.query(EmployeeMaster).filter_by(employee_id=emp_id, is_current=1).first()
-        emp_name = (row.get("employee_name") or (existing.employee_name if existing else f"Employee {emp_id}")).strip()
-        email = (row.get("email") or (existing.email if existing else f"{emp_id.lower()}@travelintelligence.com")).strip()
-        bu = (row.get("business_unit") or (existing.business_unit if existing else "Global Technology")).strip()
-        dept = (row.get("department") or (existing.department if existing else "Engineering")).strip()
-        designation = (row.get("designation") or (existing.designation if existing else "Specialist")).strip()
-        location = (row.get("location") or (existing.location if existing else "Bengaluru")).strip()
-
-        if "quarterly_allowance_inr" in fieldnames:
-            raw_allowance = row.get("quarterly_allowance_inr")
-            allowance = float(raw_allowance) if raw_allowance and raw_allowance.strip() != "" else None
-        else:
-            allowance = existing.quarterly_allowance_inr if existing else None
-
-        if existing:
-            existing.employee_name = emp_name
-            existing.email = email
-            existing.business_unit = bu
-            existing.department = dept
-            existing.designation = designation
-            existing.location = location
-            existing.quarterly_allowance_inr = allowance
-            upserted_count += 1
-        else:
-            new_emp = EmployeeMaster(
-                employee_id=emp_id,
-                employee_name=emp_name,
-                email=email,
-                business_unit=bu,
-                department=dept,
-                designation=designation,
-                location=location,
-                manager_id="MGR-5001",
-                effective_start_date="2026-01-01",
-                effective_end_date="9999-12-31",
-                quarterly_allowance_inr=allowance,
-                is_current=1
-            )
-            session.add(new_emp)
-            created_count += 1
-
-        # Synchronize associated travel records so Power BI & Dashboard charts dynamically reflect the import
-        tck_id = (row.get("ticket_id") or f"TCK-{emp_id}").strip()
-        dest_c = (row.get("dest_city") or "Mumbai").strip()
-        intl_countries = {
-            "New York": "United States", "Boston": "United States", "San Francisco": "United States",
-            "London": "United Kingdom", "Frankfurt": "Germany", "Singapore": "Singapore",
-            "Dubai": "United Arab Emirates"
-        }
-        dest_country = intl_countries.get(dest_c, "India")
-        origin_country = "India"
-        is_domestic = (dest_country == "India")
-        trip_class = row.get("classification") or ("Domestic" if is_domestic else "Cross-Border")
-        
-        curr = (row.get("currency") or "INR").strip().upper()
-        raw_amt = row.get("amount")
-        amt_val = float(raw_amt) if raw_amt and str(raw_amt).strip() != "" else (allowance * 0.08 if allowance else 14500.0)
-        
-        fx_rates_map = {"USD": 85.0, "EUR": 92.4, "GBP": 108.5, "AED": 23.15, "SGD": 63.5, "INR": 1.0}
-        rate = fx_rates_map.get(curr, 1.0)
-        amt_inr = round(amt_val * rate, 2)
-        
-        travel_dt = row.get("travel_date") or "2026-03-15"
-        issue_dt = row.get("issue_date") or "2026-03-01"
-        ret_dt = row.get("return_date") or "2026-03-20"
-        
-        existing_tck = session.query(FactTravelTicket).filter_by(ticket_id=tck_id).first()
-        if existing_tck:
-            existing_tck.employee_name = emp_name
-            existing_tck.business_unit = bu
-            existing_tck.business_group = bu
-            existing_tck.department = dept
-            existing_tck.amount_original = amt_val
-            existing_tck.currency = curr
-            existing_tck.fx_rate = rate
-            existing_tck.amount_inr = amt_inr
-        else:
-            new_ticket = FactTravelTicket(
-                ticket_id=tck_id,
-                trip_id=(row.get("trip_id") or f"TRP-{emp_id}").strip(),
-                batch_id="BATCH-IMPORT-CSV",
-                employee_id=emp_id,
-                employee_name=emp_name,
-                business_unit=bu,
-                business_group=bu,
-                department=dept,
-                issue_date=issue_dt,
-                travel_date=travel_dt,
-                return_date=ret_dt,
-                origin_city=location,
-                origin_country=origin_country,
-                dest_city=dest_c,
-                dest_country=dest_country,
-                origin_iso="IN",
-                dest_iso="IN" if is_domestic else ("US" if dest_country == "United States" else ("GB" if dest_country == "United Kingdom" else ("DE" if dest_country == "Germany" else ("SG" if dest_country == "Singapore" else "AE")))),
-                ticket_status="ISSUED",
-                amount_original=amt_val,
-                currency=curr,
-                fx_rate=rate,
-                amount_inr=amt_inr,
-                fx_rate_date="2026-01-01",
-                fx_source="Approved Corporate Finance FX Source",
-                booking_channel=row.get("booking_channel") or "Corporate Portal",
-                cabin_class=row.get("cabin_class") or ("Economy" if is_domestic else "Business"),
-                travelled_flag="Y",
-                trip_classification=trip_class,
-                travel_summary=f"{location} to {dest_c}",
-                policy_compliance_status="COMPLIANT",
-                policy_violation_reason="None",
-                approval_status="APPROVED",
-                rejection_reason="None",
-                override_applied=0
-            )
-            session.add(new_ticket)
-
-    session.commit()
-    session.close()
-
-    try:
-        generate_pbit_template()
-    except Exception as e:
-        logger.warning(f"Background PBIT sync notice: {e}")
-    
+    rows = _csv_rows(validate_uploaded_csv(file), {"employee_id"})
+    if {"ticket_id", "trip_id", "amount", "travel_date"}.intersection(rows[0]):
+        raise HTTPException(422, "Import travel transactions separately on the Pipeline page.")
+    fields = ("employee_name", "email", "business_unit", "business_group", "department", "designation", "location")
+    seen = set()
+    created = 0
+    with SessionLocal.begin() as session:
+        for line, row in enumerate(rows, 2):
+            key = row["employee_id"]
+            if not key or key in seen or len(key) > 50:
+                raise HTTPException(422, f"Row {line}: missing, duplicate or invalid employee_id.")
+            seen.add(key)
+            employee = session.query(EmployeeMaster).filter_by(employee_id=key, is_current=1).first()
+            if not employee:
+                if not row.get("employee_name"):
+                    raise HTTPException(422, f"Row {line}: new employees require employee_name.")
+                employee = EmployeeMaster(
+                    employee_id=key, email=f"{key.lower()}@travelintelligence.com",
+                    business_unit="Global Technology", department="Engineering",
+                    designation="Specialist", location="Bengaluru", manager_id="MGR-5001",
+                    effective_start_date="2026-01-01", effective_end_date="9999-12-31", is_current=1
+                )
+                session.add(employee)
+                created += 1
+            elif not any(row.get(field) for field in fields) and "quarterly_allowance_inr" not in row:
+                raise HTTPException(422, f"Row {line}: no employee details supplied.")
+            for field in fields:
+                if row.get(field):
+                    if len(row[field]) > getattr(EmployeeMaster, field).type.length:
+                        raise HTTPException(422, f"Row {line}: {field} is too long.")
+                    setattr(employee, field, row[field])
+            if "quarterly_allowance_inr" in row:
+                employee.quarterly_allowance_inr = _allowance(row["quarterly_allowance_inr"], line)
+    invalidate_api_cache()
+    updated = len(rows) - created
     return {
-        "status": "SUCCESS",
-        "updated_count": upserted_count,
-        "created_count": created_count,
-        "message": f"Successfully performed non-destructive upsert: {created_count} new employees added, {upserted_count} existing employees updated."
+        "status": "SUCCESS", "updated_count": updated, "created_count": created,
+        "message": f"Added {created} employees and updated {updated}. Travel records unchanged."
     }
+
 
 @app.post("/api/employees/allowance")
 def adjust_employee_allowance(req: AdjustAllowanceRequest, current_user: User = Depends(require_role(["manager", "admin"]))):
@@ -1604,8 +1527,15 @@ def create_ticket(req: CreateTicketRequest, current_user: User = Depends(get_cur
     classification = "Cross-Border" if is_cross else "Domestic"
     summary = f"{req.origin_city[:2].upper()} to {req.dest_city[:2].upper()} {classification}"
     
-    rate = 85.0 if req.currency.upper() == "USD" else (108.0 if req.currency.upper() == "GBP" else 1.0)
-    amt_inr = round(req.amount * rate, 2)
+    try:
+        req.travel_date = standardize_iso_date(req.travel_date)
+        rate, fx_date, fx_source = get_applicable_fx_rate(req.currency, req.travel_date, session)
+        amt_inr = (req.amount * Decimal(str(rate))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if amt_inr >= 10**16:
+            raise ValueError("Converted amount exceeds the supported range.")
+    except (ValueError, InvalidOperation) as exc:
+        session.close()
+        raise HTTPException(422, str(exc)) from exc
 
     fact_obj = FactTravelTicket(
         ticket_id=tck_id,
@@ -1626,7 +1556,8 @@ def create_ticket(req: CreateTicketRequest, current_user: User = Depends(get_cur
         origin_iso=req.origin_country[:2].upper(),
         dest_iso=req.dest_country[:2].upper(),
         ticket_status="PENDING_APPROVAL",
-        amount_inr=amt_inr,
+        amount_original=req.amount, currency=req.currency, fx_rate=rate,
+        fx_rate_date=fx_date, fx_source=fx_source, amount_inr=amt_inr,
         booking_channel=req.booking_channel,
         cabin_class=req.cabin_class,
         travelled_flag="N",
@@ -1652,7 +1583,7 @@ def create_ticket(req: CreateTicketRequest, current_user: User = Depends(get_cur
         "status": "SUCCESS",
         "ticket_id": tck_id,
         "trip_id": trp_id,
-        "amount_inr": amt_inr,
+        "amount_inr": float(amt_inr),
         "message": f"Travel request {tck_id} submitted! Pending Manager Approval."
     }
 
@@ -1857,132 +1788,110 @@ def list_available_datasets():
         {"id": "dataset_3", "name": "Dataset 3 (50 Employees • 2 Null Allowances)", "filename": "datasets/dataset_3/tickets.csv"}
     ]
 
-def _sync_employees_from_csv(emp_csv_path: str):
-    if not os.path.exists(emp_csv_path):
-        return
-    session = SessionLocal()
-    try:
+def _sync_employees_from_csv(session, emp_csv_path, replace):
+    with open(emp_csv_path, "rb") as source:
+        rows = _csv_rows(source.read(), {"employee_id", "employee_name"})
+    if replace:
         session.query(EmployeeMaster).delete()
-        with open(emp_csv_path, "r", encoding="utf-8-sig") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                emp_id = (row.get("employee_id") or "").strip()
-                if not emp_id:
-                    continue
-                raw_allow = (row.get("quarterly_allowance_inr") or "").strip()
-                allow = float(raw_allow) if raw_allow != "" else None
-                bu = (row.get("business_unit") or "Global Technology").strip()
-                bg = (row.get("business_group") or bu).strip()
-                dept = (row.get("department") or "Engineering").strip()
-                desig = (row.get("designation") or "Specialist").strip()
-                loc = (row.get("location") or "Bengaluru").strip()
-                name = (row.get("employee_name") or emp_id).strip()
-                email = (row.get("email") or f"{emp_id.lower()}@travelintelligence.com").strip()
+    existing = {key for key, in session.query(EmployeeMaster.employee_id)}
+    seen = set()
+    for line, row in enumerate(rows, 2):
+        emp_id = row["employee_id"]
+        if not emp_id or emp_id in seen or not row["employee_name"]:
+            raise HTTPException(422, f"Row {line}: invalid employee details.")
+        seen.add(emp_id)
+        allow = _allowance(row.get("quarterly_allowance_inr"), line)
+        if emp_id in existing:
+            continue
+        bu = (row.get("business_unit") or "Global Technology").strip()
+        bg = (row.get("business_group") or bu).strip()
+        dept = (row.get("department") or "Engineering").strip()
+        desig = (row.get("designation") or "Specialist").strip()
+        loc = (row.get("location") or "Bengaluru").strip()
+        name = (row.get("employee_name") or emp_id).strip()
+        email = (row.get("email") or f"{emp_id.lower()}@travelintelligence.com").strip()
 
-                if emp_id == "EMP-1002":
-                    # Preserve SCD Type-2 historical record for Priya Nair
-                    session.add(EmployeeMaster(
-                        employee_id="EMP-1002", employee_name=name, email=email,
-                        business_unit="Operations & Risk", business_group="Operations & Risk",
-                        department="Risk Operations", designation="Financial Analyst", location=loc,
-                        manager_id="MGR-5002", effective_start_date="2026-01-01",
-                        effective_end_date="2026-06-30", quarterly_allowance_inr=allow, is_current=0
-                    ))
-                    session.add(EmployeeMaster(
-                        employee_id="EMP-1002", employee_name=name, email=email,
-                        business_unit=bu, business_group=bg,
-                        department=dept, designation=desig, location=loc,
-                        manager_id="MGR-5002", effective_start_date="2026-07-01",
-                        effective_end_date="9999-12-31", quarterly_allowance_inr=allow, is_current=1
-                    ))
-                else:
-                    session.add(EmployeeMaster(
-                        employee_id=emp_id, employee_name=name, email=email,
-                        business_unit=bu, business_group=bg,
-                        department=dept, designation=desig, location=loc,
-                        manager_id="MGR-5001", effective_start_date="2026-01-01",
-                        effective_end_date="9999-12-31", quarterly_allowance_inr=allow, is_current=1
-                    ))
-        session.commit()
-    finally:
-        session.close()
+        if emp_id == "EMP-1002":
+            # Preserve SCD Type-2 historical record for Priya Nair
+            session.add(EmployeeMaster(
+                employee_id="EMP-1002", employee_name=name, email=email,
+                business_unit="Operations & Risk", business_group="Operations & Risk",
+                department="Risk Operations", designation="Financial Analyst", location=loc,
+                manager_id="MGR-5002", effective_start_date="2026-01-01",
+                effective_end_date="2026-06-30", quarterly_allowance_inr=allow, is_current=0
+            ))
+            session.add(EmployeeMaster(
+                employee_id="EMP-1002", employee_name=name, email=email,
+                business_unit=bu, business_group=bg,
+                department=dept, designation=desig, location=loc,
+                manager_id="MGR-5002", effective_start_date="2026-07-01",
+                effective_end_date="9999-12-31", quarterly_allowance_inr=allow, is_current=1
+            ))
+        else:
+            session.add(EmployeeMaster(
+                employee_id=emp_id, employee_name=name, email=email,
+                business_unit=bu, business_group=bg,
+                department=dept, designation=desig, location=loc,
+                manager_id="MGR-5001", effective_start_date="2026-01-01",
+                effective_end_date="9999-12-31", quarterly_allowance_inr=allow, is_current=1
+            ))
+
+
+def _import_tickets(path, *, replace=False, prepare=None):
+    try:
+        result = run_end_to_end_pipeline(
+            path, force_reprocess=True, prepare=prepare, reset_fact=replace, append_only=not replace
+        )
+    except (ValueError, csv.Error) as exc:
+        raise HTTPException(422, "Invalid dataset. No records were replaced.") from exc
+    if result["status"] == "CONCURRENCY_LOCKED":
+        raise HTTPException(409, "A pipeline run is already in progress.")
+    invalidate_api_cache()
+    return result
+
 
 @app.post("/api/pipeline/run")
 def trigger_pipeline(req: Optional[PipelineTriggerRequest] = None, current_user: User = Depends(require_role(["manager", "admin"]))):
-    dataset_choice = (req.dataset if req else "dataset_2") or "dataset_2"
-    if dataset_choice == "all":
-        dataset_choice = "dataset_2"
-    reset_fact = req.reset_fact if req else True
+    choice = (req.dataset if req else None) or "dataset_2"
+    if choice == "all":
+        choice = "dataset_2"
+    replace = bool(req and req.reset_fact)
+    if choice not in {item["id"] for item in list_available_datasets()}:
+        raise HTTPException(404, "Unknown dataset.")
+    directory = os.path.join(os.path.dirname(__file__), "..", "datasets", choice)
+    tickets = os.path.join(directory, "tickets.csv")
+    employees = os.path.join(directory, "employees.csv")
+    if not all(os.path.isfile(path) for path in (employees, tickets)):
+        raise HTTPException(404, "Dataset files missing.")
+    result = _import_tickets(
+        tickets, replace=replace,
+        prepare=lambda session: _sync_employees_from_csv(session, employees, replace)
+    )
+    with SessionLocal() as log:
+        log_governance_event(log, "PIPELINE_RUN", current_user.email, choice,
+                             f"reset={replace}, published={result['fact_records_published']}")
+    return result
 
-    root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    data_dir = os.path.join(os.path.dirname(__file__), "data")
-
-    if dataset_choice in ("dataset_1", "dataset_2", "dataset_3"):
-        ds_dir = os.path.join(root_dir, "datasets", dataset_choice)
-        emp_csv = os.path.join(ds_dir, "employees.csv")
-        tck_csv = os.path.join(ds_dir, "tickets.csv")
-        if not os.path.exists(tck_csv):
-            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_choice}' not found on server.")
-
-        from database.models import CleansedTicket as _CleansedTicket, StagingTicket as _StagingTicket
-        session = SessionLocal()
-        session.query(FactTravelTicket).delete()
-        session.query(_CleansedTicket).delete()
-        session.query(_StagingTicket).delete()
-        session.commit()
-        session.close()
-
-        _sync_employees_from_csv(emp_csv)
-        res = run_end_to_end_pipeline(tck_csv, force_reprocess=True)
-        invalidate_api_cache()
-        s_log = SessionLocal()
-        try:
-            log_governance_event(
-                s_log,
-                action_type="PIPELINE_RUN",
-                actor_email=current_user.email,
-                target_id=dataset_choice,
-                summary=f"Switched active dataset to {dataset_choice} ({res.get('records_published', 0)} published)",
-            )
-        finally:
-            s_log.close()
-        return res
-
-    session = SessionLocal()
-    if reset_fact:
-        session.query(FactTravelTicket).delete()
-        session.commit()
-    session.close()
-
-    target_path = os.path.join(data_dir, dataset_choice)
-    if not os.path.exists(target_path):
-        target_path = os.path.join(root_dir, dataset_choice)
-    if not os.path.exists(target_path):
-        raise HTTPException(status_code=404, detail=f"Dataset file '{dataset_choice}' not found on server.")
-    return run_end_to_end_pipeline(target_path, force_reprocess=True)
 
 @app.post("/api/pipeline/upload-csv")
 def upload_pipeline_csv(file: UploadFile = File(...), current_user: User = Depends(require_role(["manager", "admin"]))):
-    raw_bytes = validate_uploaded_csv(file, max_size_mb=10)
-    data_dir = os.path.join(os.path.dirname(__file__), "data")
-    save_path = os.path.join(data_dir, "travel_raw_tickets.csv")
-    
-    with open(save_path, "wb") as f:
-        f.write(raw_bytes)
-        
-    result = run_end_to_end_pipeline(save_path)
-    invalidate_api_cache()
-    s_log = SessionLocal()
-    try:
-        log_governance_event(
-            s_log,
-            action_type="CSV_UPLOAD",
-            actor_email=current_user.email,
-            target_id=file.filename or "custom.csv",
-            summary=f"Uploaded custom CSV '{file.filename}' ({result.get('records_published', 0)} published, {result.get('records_quarantined', 0)} quarantined)",
-        )
-    finally:
-        s_log.close()
+    raw = validate_uploaded_csv(file)
+    rows = _csv_rows(raw, {"ticket_id", "employee_id", "travel_date", "amount", "currency"})
+    for line, row in enumerate(rows, 2):
+        if not row["currency"]:
+            raise HTTPException(422, f"Row {line}: missing currency.")
+        for field in ("ticket_id", "employee_id", "trip_id", "currency"):
+            if len(row.get(field, "")) > getattr(FactTravelTicket, field).type.length:
+                raise HTTPException(422, f"Row {line}: {field} is too long.")
+    # Never overwrite the shipped input or share a temporary file between requests.
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "upload.csv")
+        with open(path, "wb") as output:
+            output.write(raw)
+        result = _import_tickets(path)
+    with SessionLocal() as log:
+        log_governance_event(log, "CSV_UPLOAD", current_user.email, file.filename or "custom.csv",
+                             f"published={result['fact_records_published']}, quarantined={result['records_quarantined']}")
     return result
 
 
