@@ -35,7 +35,12 @@ def check(page, role):
             if tab == "Employees" and width == 390:
                 page.get_by_text("Next", exact=True).click()
                 expect(page.locator("tbody tr")).to_have_count(25)
+                expect(page.get_by_text("Previous", exact=True)).to_be_enabled()
                 page.get_by_text("Previous", exact=True).click()
+                search = page.get_by_label("Search employees")
+                search.fill("no-such-employee-demo-123")
+                page.get_by_text("Clear filters", exact=True).click()
+                expect(page.locator("tbody tr")).to_have_count(25)
             page.wait_for_load_state("networkidle")
             page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")
             overflow = page.evaluate("""() => {
