@@ -1,0 +1,29 @@
+name: Operational checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate load balancer, Compose and monitoring rules
+        run: bash ops/check-stack.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exercise local read workload
+        run: |
+          set -euo pipefail
+          python -m pip install -r requirements.txt
+          export ENV=test PYTHONPATH=backend DATABASE_URL="sqlite:///$RUNNER_TEMP/demo.db"
+          export JWT_SECRET_KEY="$(openssl rand -hex 32)"
+          python -m uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 20 --retry-delay 2 --retry-all-errors -fsS http://127.0.0.1:8000/ready
+          export LOAD_TOKEN="$(python -c 'from services.auth import create_access_token; print(create_access_token({"sub":"manager@travelintelligence.com", "role":"manager"}))')"
+          python scripts/check_load.py
