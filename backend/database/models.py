@@ -355,7 +355,7 @@ class AppCrashLog(Base):
     status = Column(String(50), default="UNRESOLVED")
     created_at = Column(DateTime, default=get_utc_now, index=True)
 
-def init_db():
+def init_db(*, replace_view=True):
     Base.metadata.create_all(bind=engine)
     
     with engine.connect() as conn:
@@ -401,7 +401,11 @@ def init_db():
             if 'status' not in mo_cols:
                 conn.exec_driver_sql("ALTER TABLE manual_overrides ADD COLUMN status VARCHAR(50) DEFAULT 'APPROVED';")
 
-        conn.exec_driver_sql("DROP VIEW IF EXISTS vw_travel;")
+        if not replace_view and "vw_travel" in inspector.get_view_names():
+            conn.commit()
+            return
+        if replace_view:
+            conn.exec_driver_sql("DROP VIEW IF EXISTS vw_travel;")
         create_view_sql = """
         CREATE VIEW vw_travel AS
         SELECT 

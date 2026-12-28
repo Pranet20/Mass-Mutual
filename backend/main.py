@@ -25,13 +25,14 @@ from sqlalchemy import func, text, case
 sys.path.insert(0, os.path.dirname(__file__))
 
 from database.models import (
-    init_db, SessionLocal, engine,
+    Base, init_db, SessionLocal, engine,
     FactTravelTicket, EmployeeMaster, CountryReference, FXRate,
     ManualOverride, ManualOverrideAudit, PipelineBatchAudit, GovernanceAuditLog, QuarantinedRecord, User, Complaint, ClaimAttachment,
     UserAnalyticsEvent, AppCrashLog
 )
 from pipeline.cleansing import get_applicable_fx_rate, standardize_iso_date
 from pipeline.validation import run_end_to_end_pipeline
+from services.runtime import local_mode
 from services.auth import (
     authenticate_user, register_user, create_access_token,
     get_current_user, require_role, check_login_rate_limit,
@@ -136,25 +137,20 @@ def ensure_sample_claim_invoices(session):
 
 def ensure_database_populated(session):
     global _DB_POPULATED
-    if _DB_POPULATED:
+    if not local_mode() or _DB_POPULATED:
         return
     try:
-        GovernanceAuditLog.__table__.create(bind=engine, checkfirst=True)
-        ClaimAttachment.__table__.create(bind=engine, checkfirst=True)
-        mgr_user = session.query(User.id).filter_by(email="manager@travelintelligence.com").first()
-        if not mgr_user:
-            from seed_data import generate_all_data
-            generate_all_data()
-
-        ticket_count = session.query(func.count(FactTravelTicket.ticket_id)).scalar() or 0
-        if ticket_count == 0:
-            raw_csv = os.path.join(os.path.dirname(__file__), "data", "travel_raw_tickets.csv")
-            if not os.path.exists(raw_csv) or os.path.getsize(raw_csv) < 100:
-                from seed_data import generate_all_data
-                generate_all_data()
-            if os.path.exists(raw_csv):
-                run_end_to_end_pipeline(raw_csv, force_reprocess=True)
-        session.commit()
+        # Missing demo credentials or CSV files never justify replacing records.
+        if any(session.execute(table.select().limit(1)).first() is not None
+               for table in Base.metadata.sorted_tables):
+            _DB_POPULATED = True
+            return
+        session.close()
+        from seed_data import generate_all_data
+        generate_all_data()
+        raw_csv = os.path.join(os.path.dirname(__file__), "data", "travel_raw_tickets.csv")
+        if os.path.exists(raw_csv):
+            run_end_to_end_pipeline(raw_csv, force_reprocess=True)
         ensure_sample_claim_invoices(session)
         _DB_POPULATED = True
     except Exception as e:
@@ -162,8 +158,7 @@ def ensure_database_populated(session):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Safe Startup Event: Initializes DB Schema/View without destroying existing records
-    init_db()
+    init_db(replace_view=local_mode())
     session = SessionLocal()
     try:
         ensure_database_populated(session)
@@ -196,7 +191,7 @@ app = FastAPI(
 )
 
 # CORS Configuration with Enterprise Origin Governance
-env = os.environ.get("ENV", os.environ.get("ENVIRONMENT", "development")).lower()
+env = "development" if local_mode() else "production"
 allowed_origins_env = os.environ.get("ALLOWED_ORIGINS", "")
 if not allowed_origins_env:
     if env == "production":
@@ -296,6 +291,7 @@ def health_db_check():
 def readiness_check():
     session = SessionLocal()
     try:
+        session.execute(text("SELECT ticket_id FROM vw_travel WHERE 1 = 0"))
         fact_count = session.query(func.count(FactTravelTicket.ticket_id)).scalar() or 0
         emp_count = session.query(func.count(EmployeeMaster.employee_id)).scalar() or 0
         session.close()
@@ -2782,5 +2778,5 @@ if __name__ == "__main__":
     import uvicorn
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", 8000))
-    is_prod = os.environ.get("ENV") == "production"
+    is_prod = not local_mode()
     uvicorn.run("main:app", host=host, port=port, reload=not is_prod)

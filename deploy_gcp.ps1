@@ -5,7 +5,7 @@ param(
     [string]$DbName = "travel_analytics",
     [string]$DbUser = "travel_admin",
     [Parameter(Mandatory=$true)][string]$DbPassword,
-    [string]$JwtSecret = "corporate_travel_analytics_secure_jwt_secret_key_production_2026_enterprise"
+    [Parameter(Mandatory=$true)][string]$JwtSecret
 )
 
 Write-Host "1. Setting GCP Project to $ProjectId..." -ForegroundColor Cyan

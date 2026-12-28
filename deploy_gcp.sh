@@ -6,8 +6,8 @@ REGION="${REGION:-us-central1}"
 INSTANCE_NAME="${INSTANCE_NAME:-travel-analytics-pg}"
 DB_NAME="${DB_NAME:-travel_analytics}"
 DB_USER="${DB_USER:-travel_admin}"
-DB_PASS="${DB_PASS:-TravelAnalytics2026!}"
-JWT_SECRET="${JWT_SECRET:-corporate_travel_analytics_secure_jwt_secret_key_production_2026_enterprise}"
+: "${DB_PASS:?Set DB_PASS}"
+: "${JWT_SECRET:?Set JWT_SECRET}"
 
 if [[ -z "$PROJECT_ID" ]]; then
   echo "Usage: bash deploy_gcp.sh <PROJECT_ID>"

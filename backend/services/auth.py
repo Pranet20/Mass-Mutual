@@ -8,11 +8,10 @@ from typing import Optional, List
 from fastapi import HTTPException, Header, Depends, Query, status
 from database.models import SessionLocal, User, EmployeeMaster
 
-# Load JWT Secret securely from environment with resilient fallback
-ENV = os.environ.get("ENV", "development").lower()
-SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY")
-if not SECRET_KEY:
-    SECRET_KEY = "corporate_travel_analytics_secure_jwt_secret_key_production_2026_enterprise"
+from services.runtime import local_mode, signing_key
+
+ENV = "development" if local_mode() else "production"
+SECRET_KEY = signing_key()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = int(os.environ.get("ACCESS_TOKEN_EXPIRE_HOURS", "72"))
 

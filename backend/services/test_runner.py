@@ -51,7 +51,7 @@ def execute_automated_system_tests() -> dict:
     with tempfile.TemporaryDirectory(prefix="travel-check-") as directory:
         root = Path(directory)
         # Only copy code. The fixture writes CSVs relative to seed_data.py.
-        for pattern in ("database/*.py", "pipeline/*.py", "services/auth.py",
+        for pattern in ("database/*.py", "pipeline/*.py", "services/auth.py", "services/runtime.py",
                         "tests/test_system.py", "seed_data.py", "services/test_runner.py"):
             for path in source.glob(pattern):
                 dest = root / path.relative_to(source)
