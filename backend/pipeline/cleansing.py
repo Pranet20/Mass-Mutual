@@ -21,7 +21,7 @@ APPROVED_FX_RATES = {
     "AUD": 55.0
 }
 
-_FX_CACHE = {}
+
 
 def get_applicable_fx_rate(currency: str, rate_date: str, session) -> tuple:
     """
@@ -33,9 +33,10 @@ def get_applicable_fx_rate(currency: str, rate_date: str, session) -> tuple:
     if not curr:
         raise ValueError("MISSING_CURRENCY: Transaction currency is null or empty.")
 
+    rates = session.info.setdefault("fx_rates", {})
     cache_key = (curr, rate_date)
-    if cache_key in _FX_CACHE:
-        return _FX_CACHE[cache_key]
+    if cache_key in rates:
+        return rates[cache_key]
 
     # 1. Check database FXRate table first
     db_rate = session.query(FXRate).filter(
@@ -45,13 +46,13 @@ def get_applicable_fx_rate(currency: str, rate_date: str, session) -> tuple:
 
     if db_rate:
         res = (float(db_rate.rate_to_inr), db_rate.effective_date, db_rate.source)
-        _FX_CACHE[cache_key] = res
+        rates[cache_key] = res
         return res
 
     # 2. Check approved baseline
     if curr in APPROVED_FX_RATES:
         res = (APPROVED_FX_RATES[curr], "2026-01-01", "Approved Corporate Finance FX Baseline")
-        _FX_CACHE[cache_key] = res
+        rates[cache_key] = res
         return res
 
     # 3. Unknown currency: NEVER silently convert with 1.0
@@ -85,13 +86,15 @@ def standardize_iso_date(date_str: str) -> str:
             pass
     raise ValueError(f"Unrecognized date format: '{date_str}'")
 
-def cleanse_staging_tickets(batch_id: str = None) -> tuple:
+def cleanse_staging_tickets(batch_id: str = None, *, session=None) -> tuple:
     """
     Cleanses staging tickets, applies auditable FX conversion, validates date formats,
     and isolates duplicates vs revisions using SHA-256 canonical record hashes.
     Returns (cleansed_count, duplicate_count).
     """
-    session = SessionLocal()
+    if session is None:
+        with SessionLocal.begin() as owned:
+            return cleanse_staging_tickets(batch_id, session=owned)
     query = session.query(StagingTicket)
     if batch_id:
         query = query.filter_by(batch_id=batch_id)
@@ -243,8 +246,7 @@ def cleanse_staging_tickets(batch_id: str = None) -> tuple:
             existing_cleansed[t_id] = cleansed_obj
         cleansed_count += 1
 
-    session.commit()
-    session.close()
+    session.flush()
     return cleansed_count, duplicate_count
 
 if __name__ == "__main__":

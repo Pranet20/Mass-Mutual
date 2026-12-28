@@ -5,8 +5,10 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from database.models import SessionLocal, ManualOverride
 
-def get_manual_overrides_map():
-    session = SessionLocal()
+def get_manual_overrides_map(*, session=None):
+    if session is None:
+        with SessionLocal.begin() as owned:
+            return get_manual_overrides_map(session=owned)
     overrides = session.query(ManualOverride).all()
     override_map = {}
     for o in overrides:
@@ -16,5 +18,4 @@ def get_manual_overrides_map():
             "override_summary": o.override_summary,
             "override_reason": o.override_reason
         }
-    session.close()
     return override_map

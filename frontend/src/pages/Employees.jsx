@@ -28,6 +28,7 @@ export const Employees = () => {
 
   // CSV Upload State
   const [csvFile, setCsvFile] = useState(null);
+  const [importError, setImportError] = useState('');
   const [uploading, setUploading] = useState(false);
 
   const fetchEmployees = () => {
@@ -75,6 +76,7 @@ export const Employees = () => {
     const formData = new FormData();
     formData.append('file', csvFile);
 
+    setImportError('');
     setUploading(true);
     axios.post('/api/employees/upload-csv', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
@@ -86,8 +88,8 @@ export const Employees = () => {
       setCsvFile(null);
       fetchEmployees();
     })
-    .catch(() => {
-      setNotificationMsg('Failed to process CSV file.');
+    .catch(err => {
+      setImportError(err.response?.data?.message || 'Failed to process CSV file.');
       setUploading(false);
     });
   };
@@ -462,13 +464,15 @@ export const Employees = () => {
             {/* Tab 1: CSV Upload */}
             {modalTab === 'csv' && (
               <form onSubmit={handleCSVUpload} className="space-y-4 text-xs">
+                <p>Include employee_id and employee_name for new employees. Import tickets separately on the Pipeline page.</p>
+                {importError && <p role="alert" className="text-red-600">{importError}</p>}
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">Select Employee Directory CSV File</label>
                   <input
                     type="file"
                     accept=".csv"
                     required
-                    onChange={(e) => setCsvFile(e.target.files[0])}
+                    onChange={(e) => { setImportError(''); setCsvFile(e.target.files[0]); }}
                     className="w-full text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                   />
                 </div>

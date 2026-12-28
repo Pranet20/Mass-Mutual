@@ -14,7 +14,8 @@ export const Pipeline = () => {
   const [resyncMsg, setResyncMsg] = useState('');
 
   const [selectedDataset, setSelectedDataset] = useState('dataset_2');
-  const [resetFact, setResetFact] = useState(true);
+  const [resetFact, setResetFact] = useState(false);
+  const [importError, setImportError] = useState('');
 
   // Manager & Employee Linked Exemption Form State
   const [overrideTckId, setOverrideTckId] = useState('TCK-8012');
@@ -65,6 +66,8 @@ export const Pipeline = () => {
     const formData = new FormData();
     formData.append('file', uploadFile);
 
+    setImportError('');
+    setLogs(null);
     setRunning(true);
     axios.post('/api/pipeline/upload-csv', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
@@ -75,7 +78,10 @@ export const Pipeline = () => {
       setUploadFile(null);
       fetchPipelineData();
     })
-    .catch(() => setRunning(false));
+    .catch(err => {
+      setImportError(err.response?.data?.message || 'Ticket upload failed.');
+      setRunning(false);
+    });
   };
 
   const handleApplyOverride = (e) => {
@@ -104,6 +110,8 @@ export const Pipeline = () => {
   };
 
   const triggerDatasetRun = (datasetName = selectedDataset, isReset = resetFact) => {
+    setImportError('');
+    setLogs(null);
     setRunning(true);
     axios.post('/api/pipeline/run', { dataset: datasetName, reset_fact: isReset })
       .then(res => {
@@ -112,7 +120,7 @@ export const Pipeline = () => {
         fetchPipelineData();
       })
       .catch((err) => {
-        console.error('Failed to trigger dataset pipeline:', err);
+        setImportError(err.response?.data?.message || 'Dataset import failed.');
         setRunning(false);
       });
   };
@@ -161,7 +169,7 @@ export const Pipeline = () => {
                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
               />
               <label htmlFor="resetFactCheck" className="text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer font-medium">
-                Isolate to selected dataset only (Clear previous records)
+                Replace existing employees and travel records with this dataset (unchecked keeps existing IDs)
               </label>
             </div>
 
@@ -201,9 +209,11 @@ export const Pipeline = () => {
             </button>
           </form>
 
+          {importError && <p role="alert" className="text-red-600">{importError}</p>}
           {logs && (
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs space-y-1 font-mono">
-              <p className="text-emerald-600 font-bold">✓ Ingestion & SCD2 Enrichment Complete</p>
+              <p className="text-emerald-600 font-bold">Import complete</p>
+              <p>Existing ticket rows skipped: {logs.existing_rows_skipped || 0}</p>
               <p className="text-slate-600 dark:text-slate-300">Batch ID: {logs.batch_id}</p>
               <p className="text-slate-600 dark:text-slate-300">Published to Fact: {logs.fact_records_published} records</p>
               <p className="text-slate-600 dark:text-slate-300">Quarantined: {logs.records_quarantined || 0} bad records</p>
