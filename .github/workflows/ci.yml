@@ -34,6 +34,31 @@ jobs:
       - name: Install Frontend Dependencies
         working-directory: ./frontend
         run: npm ci
+      - name: Test report session lifecycle
+        working-directory: ./frontend
+        run: node --test tests/*.test.js
       - name: Build Production Frontend
         working-directory: ./frontend
         run: npm run build
+
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build application image
+        run: docker build -t travel-ci .
+      - name: Verify startup, database, readiness, metrics and frontend
+        run: |
+          set -euo pipefail
+          export JWT_SECRET_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$JWT_SECRET_KEY"
+          docker run --detach --name travel-check -p 127.0.0.1:8000:8000 \
+            -e JWT_SECRET_KEY -e DATABASE_URL=sqlite:////tmp/travel-ci.db travel-ci
+          trap 'docker rm -f travel-check >/dev/null' EXIT
+          base=http://127.0.0.1:8000
+          curl --retry 35 --retry-delay 3 --retry-all-errors --max-time 5 -fsS "$base/health" >/dev/null
+          for path in health/db ready api/metrics; do
+            curl --max-time 15 -fsS "$base/$path" >/dev/null
+          done
+          curl --max-time 10 -fsS "$base/" | grep -q 'id="root"'

@@ -284,7 +284,7 @@ def health_db_check():
         }
     except Exception as e:
         session.close()
-        raise HTTPException(status_code=503, detail=f"Database health check failed: {str(e)}")
+        raise HTTPException(status_code=503, detail="Database health check failed")
 
 @app.get("/ready")
 def readiness_check():
@@ -305,7 +305,7 @@ def readiness_check():
         }
     except Exception as e:
         session.close()
-        raise HTTPException(status_code=503, detail=f"Database readiness check failed: {str(e)}")
+        raise HTTPException(status_code=503, detail="Database readiness check failed")
 
 # --- PYDANTIC SCHEMAS WITH STRICT VALIDATION ---
 
@@ -2267,11 +2267,12 @@ def get_audit_package_pdf(format: Optional[str] = Query(None, description="Forma
     )
 
 @app.get("/api/powerbi/embed-config")
-def powerbi_embed_config(current_user: User = Depends(get_current_user)):
+def powerbi_embed_config(response: Response, current_user: User = Depends(get_current_user)):
     """
     Returns secure Power BI embedding configuration metadata for the React client.
     Never exposes client secrets or service principal passwords.
     """
+    response.headers["Cache-Control"] = "private, no-store"
     return get_powerbi_embed_config()
 
 @app.post("/api/powerbi/test-connection")
