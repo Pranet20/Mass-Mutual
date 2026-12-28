@@ -140,7 +140,8 @@ export const AuthProvider = ({ children }) => {
       async (error) => {
         const config = error.config || {};
         const status = error.response?.status;
-        if ((!error.response || status === 502 || status === 503 || status === 504) && (config.__retryCount || 0) < 2) {
+        // Never replay a write after an ambiguous network failure.
+        if (config.method?.toLowerCase() === 'get' && (!error.response || status === 502 || status === 503 || status === 504) && (config.__retryCount || 0) < 2) {
           config.__retryCount = (config.__retryCount || 0) + 1;
           await new Promise((r) => setTimeout(r, 1000 * config.__retryCount));
           return axios(config);

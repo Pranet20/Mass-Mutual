@@ -5,7 +5,7 @@ import {
   Users, 
   Database, 
   TrendingUp, 
-  BarChart3, 
+  BarChart3, FileText, MessageSquare, 
   LogOut
 } from 'lucide-react';
 
@@ -14,6 +14,8 @@ const navItems = [
   { id: 'employees', label: 'Employees', icon: Users },
   { id: 'pipeline', label: 'Pipeline', icon: Database },
   { id: 'forecasting', label: 'Forecasting', icon: TrendingUp },
+  { id: 'reports', label: 'Reports', icon: FileText },
+  { id: 'assistant', label: 'Assistant', icon: MessageSquare },
   { id: 'powerbi', label: 'PowerBI', icon: BarChart3 },
 ];
 

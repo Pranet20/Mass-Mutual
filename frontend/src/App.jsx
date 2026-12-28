@@ -9,6 +9,8 @@ import { Dashboard } from './pages/Dashboard';
 import { Employees } from './pages/Employees';
 import { Pipeline } from './pages/Pipeline';
 import { Forecasting } from './pages/Forecasting';
+import { Reports } from './pages/Reports';
+import { Assistant } from './pages/Assistant';
 import { PowerBI } from './pages/PowerBI';
 import ErrorBoundary from './components/ErrorBoundary';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
@@ -64,7 +66,9 @@ const MainLayout = () => {
       case 'pipeline':
         return <Pipeline />;
       case 'reports':
-        return <PowerBI />;
+        return <Reports />;
+      case 'assistant':
+        return <Assistant />;
       case 'forecasting':
         return <Forecasting />;
       case 'powerbi':
