@@ -5,58 +5,66 @@ import { FileText, Download, Printer, FileSpreadsheet, ExternalLink, Database, A
 export const Reports = () => {
   const [healthData, setHealthData] = useState(null);
   const [runningAudit, setRunningAudit] = useState(false);
-  const [scrubMsg, setScrubMsg] = useState('');
+  const [reportError, setReportError] = useState('');
+
+  const [checking, setChecking] = useState(false);
+  const [checks, setChecks] = useState(null);
+  const runChecks = async () => {
+    setChecking(true);
+    setChecks(null);
+    setReportError('');
+    try {
+      const { data } = await axios.post('/api/system/run-tests');
+      setChecks(data);
+    } catch {
+      setReportError('System checks could not finish. Try again later.');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const fetchHealthData = () => {
+    setReportError('');
     setRunningAudit(true);
     axios.get('/api/data-health/audit')
       .then(res => {
         setHealthData(res.data);
         setRunningAudit(false);
       })
-      .catch(() => setRunningAudit(false));
+      .catch(() => {
+        setHealthData(null);
+        setReportError('Audit unavailable. Refresh to try again.');
+        setRunningAudit(false);
+      });
   };
 
   useEffect(() => {
     fetchHealthData();
   }, []);
 
-  const downloadCsv = () => {
-    const token = localStorage.getItem('token');
-    const url = token ? `/api/export/csv?token=${encodeURIComponent(token)}` : '/api/export/csv';
-    window.location.href = url;
-  };
-
-  const openPdfPrint = () => {
-    const token = localStorage.getItem('token');
-    const url = token ? `/api/reports/briefing-html?token=${encodeURIComponent(token)}` : '/api/reports/briefing-html';
-    const win = window.open(url, '_blank');
-    if (win) {
-      win.addEventListener('load', () => {
-        win.print();
-      });
+  const download = async (format) => {
+    setReportError('');
+    try {
+      const { data } = await axios.get('/api/export/' + format, { responseType: 'blob' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(data);
+      link.download = 'travel-audit.' + format;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch {
+      setReportError('Export failed. Please try again.');
     }
   };
 
   const openBriefing = () => {
-    const token = localStorage.getItem('token');
-    const url = token ? `/api/reports/briefing-html?token=${encodeURIComponent(token)}` : '/api/reports/briefing-html';
-    window.open(url, '_blank');
-  };
-
-
-  const handleRunScrubbing = () => {
-    setScrubMsg('Cleaning warehouse data records...');
-    axios.post('/api/pipeline/run')
-      .then(() => {
-        setScrubMsg('Warehouse Data Records Cleaned Successfully! 100% Governed Integrity.');
-        fetchHealthData();
-      });
+    if (!window.open('/api/reports/briefing-html', '_blank')) {
+      setReportError('Allow pop-ups to open the executive briefing.');
+    }
   };
 
   return (
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
-      {/* Header Banner */}
+      {reportError && <p role="alert" className="text-red-600">{reportError}</p>}
       <div className="p-8 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm text-center space-y-4">
         <div className="w-16 h-16 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto shadow-inner">
           <FileText className="w-8 h-8" />
@@ -87,7 +95,7 @@ export const Reports = () => {
           <span>Executive Data Exports (CSV & PDF)</span>
         </h4>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Export filtered warehouse records from the governed SQL view <code className="font-mono text-emerald-600">vw_travel</code>:
+          Export warehouse records from the governed SQL view <code className="font-mono text-emerald-600">vw_travel</code>:
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
@@ -103,7 +111,7 @@ export const Reports = () => {
               </div>
             </div>
             <button
-              onClick={downloadCsv}
+              onClick={() => download('csv')}
               className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all flex items-center gap-2 shadow-md"
             >
               <Download className="w-4 h-4" />
@@ -118,12 +126,12 @@ export const Reports = () => {
                 <Printer className="w-6 h-6" />
               </div>
               <div>
-                <h5 className="font-bold text-sm text-slate-800 dark:text-white">PDF C-Suite Briefing (.pdf)</h5>
+                <h5 className="font-bold text-sm text-slate-800 dark:text-white">Executive Audit Package (.pdf)</h5>
                 <p className="text-xs text-slate-500 mt-0.5">Print-ready executive summary report</p>
               </div>
             </div>
             <button
-              onClick={openPdfPrint}
+              onClick={() => download('pdf')}
               className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition-all flex items-center gap-2 shadow-md"
             >
               <Printer className="w-4 h-4" />
@@ -142,25 +150,18 @@ export const Reports = () => {
             </div>
             <div>
               <h4 className="font-bold text-base text-slate-900 dark:text-white">Governed Data Health Auditor</h4>
-              <p className="text-xs text-slate-500">Live data quality monitoring & automated cleansing</p>
+              <p className="text-xs text-slate-500">Read-only checks on current warehouse data</p>
             </div>
           </div>
 
           <button
-            onClick={handleRunScrubbing}
+            onClick={fetchHealthData} disabled={runningAudit}
             className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-2 shadow-md"
           >
             <Zap className="w-4 h-4" />
-            <span>Clean Data Records</span>
+            <span>{runningAudit ? 'Checking...' : 'Refresh audit'}</span>
           </button>
         </div>
-
-        {scrubMsg && (
-          <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>{scrubMsg}</span>
-          </div>
-        )}
 
         {healthData && (
           <div className="space-y-4">
@@ -195,7 +196,7 @@ export const Reports = () => {
                       <td className="p-3 font-bold text-slate-900 dark:text-white">{m.check_name}</td>
                       <td className="p-3 font-mono text-blue-600 dark:text-blue-400">{m.target}</td>
                       <td className="p-3 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
-                        {m.null_count !== undefined ? `${m.null_count} Nulls` : (m.duplicates !== undefined ? `${m.duplicates} Duplicates` : (m.anomalies !== undefined ? `${m.anomalies} Anomalies` : `${m.conversions_checked} Checks`))}
+                        {m.null_count !== undefined ? `${m.null_count} Nulls` : (m.duplicates !== undefined ? `${m.duplicates} Duplicates` : (m.anomalies !== undefined ? `${m.anomalies} Anomalies` : m.quarantined !== undefined ? `${m.quarantined} Quarantined` : `${m.conversions_checked} Checks`))}
                       </td>
                       <td className="p-3 text-right">
                         <span className="px-2.5 py-1 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -210,6 +211,22 @@ export const Reports = () => {
           </div>
         )}
       </div>
+      <section className="rounded-2xl border p-6 space-y-3 text-sm">
+        <h4 className="font-bold">System checks</h4>
+        <p>Runs on temporary sample data. These checks do not validate the live warehouse.</p>
+        <button className="rounded-lg bg-blue-600 px-4 py-2 text-white" disabled={checking} onClick={runChecks}>
+          {checking ? 'Running checks…' : 'Run isolated checks'}
+        </button>
+        {checks && <div aria-live="polite">
+          <strong>{checks.status} · {checks.passed} of {checks.total_tests} passed</strong>
+          <ul>{checks.test_details.map(item => (
+            <li key={item.module + item.test_name} className="flex flex-wrap justify-between gap-2 py-1">
+              <span>{item.test_name}</span>
+              <span>{item.status} · {item.duration_ms} ms</span>
+            </li>
+          ))}</ul>
+        </div>}
+      </section>
     </div>
   );
 };

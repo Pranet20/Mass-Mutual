@@ -1063,7 +1063,11 @@ def get_data_dictionary(current_user: User = Depends(get_current_user)):
 # Automated Test Suite Runner Endpoint
 @app.post("/api/system/run-tests")
 def run_system_tests(current_user: User = Depends(require_role(["manager", "admin"]))):
-    return execute_automated_system_tests()
+    try:
+        return execute_automated_system_tests()
+    except Exception as exc:
+        logger.exception("Isolated system checks could not finish")
+        raise HTTPException(503, "System checks unavailable. Please retry later.") from exc
 
 # --- EMPLOYEE DIRECTORY (NON-DESTRUCTIVE UPSERT & RBAC) ---
 
@@ -1513,9 +1517,9 @@ def create_ticket(req: CreateTicketRequest, current_user: User = Depends(get_cur
         req.employee_id = current_user.employee_id
 
     session = SessionLocal()
-    count = session.query(FactTravelTicket).count()
-    tck_id = f"TCK-{count + 8500}"
-    trp_id = f"TRP-{count + 300}"
+    key = uuid.uuid4().hex
+    tck_id = f"TCK-{key}"
+    trp_id = f"TRP-{key}"
     
     emp = session.query(EmployeeMaster).filter_by(employee_id=req.employee_id).first()
     emp_name = emp.employee_name if emp else "Unknown Employee"
@@ -2721,11 +2725,6 @@ def export_vw_travel_csv():
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=vw_travel_export.csv"}
     )
-
-@app.get("/api/export/pdf", response_class=HTMLResponse)
-def export_vw_travel_pdf():
-    return generate_csuite_briefing_html()
-
 
 @app.post("/api/assistant/query")
 def assistant_query(req: AIQueryRequest, current_user: User = Depends(get_current_user)):

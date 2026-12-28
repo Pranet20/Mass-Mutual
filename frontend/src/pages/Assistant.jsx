@@ -7,12 +7,7 @@ export const Assistant = () => {
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'Welcome to the Corporate Governance & Spend Policy Desk. All data is evaluated 100% locally against our PostgreSQL warehouse (vw_travel) with deterministic precision and zero external data transmission. How can I assist you today?',
-      summary: {
-        "Governance Mode": "100% Deterministic (No External AI Leakage)",
-        "Database Link": "PostgreSQL DirectQuery",
-        "Official Dispatch": "pparker062005@gmail.com"
-      }
+      text: 'Ask about travel spending, approvals or policy. This assistant uses predefined responses and warehouse queries.'
     }
   ]);
   const [loading, setLoading] = useState(false);
@@ -29,15 +24,20 @@ export const Assistant = () => {
     { label: "Cross-Border Routes", query: "How many cross-border international trips were recorded?" }
   ];
 
-  const handleCopyEmail = (e) => {
+  const handleCopyEmail = async (e) => {
     e.preventDefault();
-    navigator.clipboard.writeText(officialEmail);
+    try {
+      await navigator.clipboard.writeText(officialEmail);
+    } catch {
+      window.prompt('Copy the address manually', officialEmail);
+      return;
+    }
     setCopiedEmail(true);
     setTimeout(() => setCopiedEmail(false), 2500);
   };
 
   const executeQuery = (textToSend) => {
-    if (!textToSend.trim()) return;
+    if (loading || !textToSend.trim()) return;
 
     setMessages(prev => [...prev, { sender: 'user', text: textToSend.trim() }]);
     setQuery('');
@@ -59,7 +59,7 @@ export const Assistant = () => {
       .catch(() => {
         setMessages(prev => [
           ...prev, 
-          { sender: 'bot', text: 'Error connecting to local PostgreSQL warehouse engine. Please verify backend service.' }
+          { sender: 'bot', text: 'The assistant could not answer. Check your connection and retry.' }
         ]);
         setLoading(false);
       });
@@ -82,11 +82,11 @@ export const Assistant = () => {
             <div className="flex items-center gap-2">
               <h4 className="font-black text-sm tracking-wide">Corporate Governance & Spend Desk</h4>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold text-[10px]">
-                100% In-House Deterministic Engine
+                Rule-based assistant
               </span>
             </div>
             <p className="text-xs text-indigo-200 mt-0.5">
-              Zero Gemini API calls • Direct PostgreSQL aggregation • Zero corporate data leakage
+              Check financial decisions against the underlying reports.
             </p>
           </div>
         </div>
@@ -169,7 +169,7 @@ export const Assistant = () => {
               <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xs animate-pulse">
                 <Database className="w-4 h-4" />
               </div>
-              <span>Querying local PostgreSQL database warehouse...</span>
+              <span>Checking travel data...</span>
             </div>
           )}
         </div>

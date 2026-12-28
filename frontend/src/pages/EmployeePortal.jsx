@@ -1,3 +1,4 @@
+import { submitClaim } from '../utils/claimSubmission';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +26,9 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
   const [currency, setCurrency] = useState('USD');
   const [cabinClass, setCabinClass] = useState('Business');
   const [receiptFile, setReceiptFile] = useState(null);
+  const [pendingReceipt, setPendingReceipt] = useState(null);
+  const [claimError, setClaimError] = useState('');
+  const [fileKey, setFileKey] = useState(0);
   const [requestMsg, setRequestMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -90,11 +94,13 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
 
   const handleCreateTicket = async (e) => {
     e.preventDefault();
+    if (submitting || (pendingReceipt && !receiptFile)) return;
     setSubmitting(true);
+    setClaimError('');
     setRequestMsg('');
 
     try {
-      const res = await axios.post('/api/tickets/create', {
+      const { ticketId, receiptError } = await submitClaim(axios, {
         employee_id: empId,
         origin_city: origin,
         origin_country: 'India',
@@ -107,25 +113,23 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
         currency: currency,
         cabin_class: cabinClass,
         booking_channel: 'Employee Portal'
-      });
+      }, receiptFile, pendingReceipt);
 
-      const createdTicketId = res.data?.ticket_id;
-      let msg = res.data?.message || 'Claim submitted!';
-      if (receiptFile && createdTicketId) {
-        const fd = new FormData();
-        fd.append('file', receiptFile);
-        await axios.post(`/api/tickets/${createdTicketId}/attachment`, fd, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        msg += ` Receipt '${receiptFile.name}' attached for Manager audit.`;
+      setPendingReceipt(receiptError ? ticketId : null);
+      if (receiptError) {
+        setClaimError('Claim ' + ticketId + ' was saved. ' + receiptError + ' Retry only the receipt below.');
+      } else {
+        setRequestMsg('Claim ' + ticketId + ' saved.' + (receiptFile ? ' Receipt attached.' : ''));
+        setReceiptFile(null);
+        setFileKey(value => value + 1);
       }
-
-      setRequestMsg(msg);
-      setReceiptFile(null);
-      setSubmitting(false);
       fetchPersonalData();
-    } catch {
-      setRequestMsg('Failed to submit claim.');
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      setClaimError(typeof detail === 'string' ? detail :
+        error.response?.status === 422 ? 'Check the dates, currency and positive amount (up to two decimals).' :
+        'Claim status unknown. Check History before submitting again.');
+    } finally {
       setSubmitting(false);
     }
   };
@@ -429,6 +433,7 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Routes directly to Manager Approval Desk for verification.</p>
               </div>
 
+              {claimError && <p role="alert" className="text-amber-700 dark:text-amber-300">{claimError}</p>}
               {requestMsg && (
                 <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -446,6 +451,7 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
               )}
 
               <form onSubmit={handleCreateTicket} className="space-y-4 text-xs">
+                <fieldset className="space-y-4" disabled={submitting || !!pendingReceipt}>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">Departure Origin City</label>
@@ -557,11 +563,14 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                   </div>
                 </div>
 
+                </fieldset>
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
                     Attach Flight / Hotel Invoice or Receipt (PDF, JPG, PNG — SOX Audit)
                   </label>
                   <input
+                    key={fileKey}
+                    disabled={submitting}
                     type="file"
                     accept=".pdf,.jpg,.jpeg,.png"
                     onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
@@ -569,19 +578,27 @@ export const EmployeePortal = ({ onOpenPrivacyPolicy, onOpenAccountDeletion }) =
                   />
                   {receiptFile && (
                     <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
-                      Attached: {receiptFile.name} ({Math.round(receiptFile.size / 1024)} KB)
+                      Selected: {receiptFile.name} ({Math.round(receiptFile.size / 1024)} KB)
                     </p>
                   )}
                 </div>
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || (!!pendingReceipt && !receiptFile)}
                   className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 mt-2"
                 >
                   <Send className="w-4 h-4" />
-                  <span>{submitting ? 'Submitting to Manager...' : 'Submit Claim Request to Manager'}</span>
+                  <span>{submitting ? 'Saving...' : pendingReceipt ? 'Retry receipt upload' : 'Submit Claim Request to Manager'}</span>
                 </button>
+                {pendingReceipt && <button type="button" disabled={submitting} onClick={() => {
+                  setReceiptFile(null);
+                  setFileKey(value => value + 1);
+                  setRequestMsg('Claim ' + pendingReceipt + ' saved without a confirmed receipt.');
+                  setPendingReceipt(null);
+                  setClaimError('');
+                  setActiveTab('emp-tickets');
+                }}>Skip receipt and view history</button>}
               </form>
             </div>
           )}
