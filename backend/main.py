@@ -1,4 +1,5 @@
 import os
+import json
 import logging
 import tempfile
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -19,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, text, case
+from sqlalchemy import func, text, case, literal_column
 
 # Add backend root to path
 sys.path.insert(0, os.path.dirname(__file__))
@@ -67,28 +68,14 @@ from services.test_runner import execute_automated_system_tests
 
 logger = logging.getLogger(__name__)
 _DB_POPULATED = False
-_API_CACHE = {}
-_API_CACHE_LOCK = threading.Lock()
-_API_CACHE_TTL = 120
+from services.operations import ResponseCache, duration, requests
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
-
-def get_cached_api(key: str):
-    now = time.time()
-    with _API_CACHE_LOCK:
-        entry = _API_CACHE.get(key)
-        if entry and (now - entry[1]) < _API_CACHE_TTL:
-            return entry[0]
-    return None
-
-
-def set_cached_api(key: str, value: Any):
-    with _API_CACHE_LOCK:
-        _API_CACHE[key] = (value, time.time())
+_API_CACHE = ResponseCache(os.environ.get("REDIS_URL"))
 
 
 def invalidate_api_cache():
-    with _API_CACHE_LOCK:
-        _API_CACHE.clear()
+    _API_CACHE.clear()
 
 
 def log_governance_event(session, action_type: str, actor_email: str, target_id: str, summary: str):
@@ -173,7 +160,6 @@ async def lifespan(app: FastAPI):
                 email = "manager@travelintelligence.com"
             mgr = _DummyMgr()
             get_dashboard_stats(quarter=None, business_unit=None, current_user=mgr)
-            get_all_employees(current_user=mgr)
             forecasting_data(target_year=None, target_quarter="ALL", policy_shift_pct=18.0, current_user=mgr)
             get_powerbi_analytics(current_user=mgr)
             get_pipeline_audit_history(current_user=mgr)
@@ -216,15 +202,53 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class CompressReports:
+    def __init__(self, app):
+        self.app = app
+        self.compressed = GZipMiddleware(app, minimum_size=1024, compresslevel=4)
+
+    async def __call__(self, scope, receive, send):
+        compress = scope.get("method") == "GET" and scope.get("path") in {
+            "/api/dashboard/stats", "/api/employees", "/api/employees/page",
+            "/api/forecasting", "/api/powerbi/analytics", "/api/export/csv",
+            "/api/powerbi/feed",
+        }
+        await (self.compressed if compress else self.app)(scope, receive, send)
+
+
+app.add_middleware(CompressReports)
+
+
+@app.get("/internal/metrics", include_in_schema=False)
+def scrape(request: Request):
+    import secrets
+    token = os.getenv("METRICS_TOKEN")
+    if not token or not secrets.compare_digest(request.headers.get("Authorization", ""), "Bearer " + token):
+        raise HTTPException(404, "Not found")
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 # Security & Traceability Middleware
 @app.middleware("http")
 async def add_security_and_logging_headers(request: Request, call_next):
-    start_time = time.time()
+    start_time = time.perf_counter()
     req_id = str(uuid.uuid4())
     request.state.request_id = req_id
-    response = await call_next(request)
-    duration_ms = round((time.time() - start_time) * 1000, 2)
-    record_http_request_metric(response.status_code, duration_ms)
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+    finally:
+        duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        record_http_request_metric(status, duration_ms)
+        requests.labels(route, str(status)).inc()
+        duration.labels(route).observe(duration_ms / 1000)
+        if request.url.path.startswith("/api/"):
+            logging.getLogger("uvicorn.error").info(json.dumps({
+                "route": route, "method": request.method, "status": status,
+                "duration_ms": duration_ms, "request_id": req_id
+            }))
     response.headers["X-Request-ID"] = req_id
     response.headers["X-Response-Time"] = f"{duration_ms}ms"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -690,161 +714,172 @@ def get_dashboard_stats(
     current_user: User = Depends(get_current_user)
 ):
     is_emp_scoped = (current_user.role == "employee" and current_user.employee_id)
-    cache_key = f"dashboard_stats:{(quarter or 'ALL').upper()}:{(business_unit or 'ALL').upper()}"
+    cache_key = json.dumps(["dashboard", (quarter or "ALL").upper(), (business_unit or "ALL").lower()])
     if not is_emp_scoped:
-        cached = get_cached_api(cache_key)
+        cache_token, cached = _API_CACHE.lookup(cache_key)
         if cached is not None:
             return cached
 
-    session = SessionLocal()
-    ensure_database_populated(session)
-    query = session.query(FactTravelTicket)
-    
-    # Employee Role Scoping: Employees see their own records only
-    if current_user.role == "employee" and current_user.employee_id:
-        query = query.filter(FactTravelTicket.employee_id == current_user.employee_id)
-        
-    # Business unit filter
-    if business_unit and business_unit.upper() != "ALL":
-        query = query.filter(FactTravelTicket.business_unit == business_unit)
-        
-    # Quarter filter (Q1: Jan-Mar, Q2: Apr-Jun, Q3: Jul-Sep, Q4: Oct-Dec)
-    if quarter and quarter.upper() != "ALL":
-        q = quarter.upper()
-        if q == "Q1":
-            query = query.filter(func.substr(FactTravelTicket.travel_date, 6, 2).in_(["01", "02", "03"]))
-        elif q == "Q2":
-            query = query.filter(func.substr(FactTravelTicket.travel_date, 6, 2).in_(["04", "05", "06"]))
-        elif q == "Q3":
-            query = query.filter(func.substr(FactTravelTicket.travel_date, 6, 2).in_(["07", "08", "09"]))
-        elif q == "Q4":
-            query = query.filter(func.substr(FactTravelTicket.travel_date, 6, 2).in_(["10", "11", "12"]))
+    with SessionLocal() as session:
+        ensure_database_populated(session)
+        query = session.query(
+            FactTravelTicket.amount_inr,
+            FactTravelTicket.approval_status,
+            FactTravelTicket.business_group,
+            FactTravelTicket.business_unit,
+            FactTravelTicket.employee_id,
+            FactTravelTicket.ticket_id,
+            FactTravelTicket.travel_date,
+            FactTravelTicket.travel_summary,
+            FactTravelTicket.travelled_flag,
+            FactTravelTicket.trip_classification,
+            FactTravelTicket.trip_id,
+            FactTravelTicket.travel_mode,
+            FactTravelTicket.cab_allowance_inr,
+            FactTravelTicket.stay_allowance_inr,
+            FactTravelTicket.stay_nights
+        )
 
-    # Aggregate filtered tickets directly from database
-    filtered_tickets = query.all()
-    
-    total_tickets = len(filtered_tickets)
-    flown_tickets = [t for t in filtered_tickets if t.travelled_flag == 'Y']
-    cancelled_tickets = [t for t in filtered_tickets if t.travelled_flag == 'N']
-    
-    total_spend_inr = sum(float(t.amount_inr or 0.0) for t in flown_tickets)
-    
-    # Distinct trip counts (Trip Grain) vs ticket leg counts (Fact Grain)
-    total_distinct_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_id))
-    flown_distinct_trips = len(set(t.trip_id for t in flown_tickets if t.trip_id))
-    cancelled_distinct_trips = len(set(t.trip_id for t in cancelled_tickets if t.trip_id))
-    cross_border_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_classification == 'Cross-Border' and t.trip_id))
-    domestic_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_classification == 'Domestic' and t.trip_id))
-    multi_country_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_classification == 'Multi-Country' and t.trip_id))
-    cancelled_count = len(cancelled_tickets)
-    pending_approvals_count = sum(1 for t in filtered_tickets if t.approval_status in ('PENDING', 'PENDING_APPROVAL'))
+        # Employee Role Scoping: Employees see their own records only
+        if current_user.role == "employee" and current_user.employee_id:
+            query = query.filter(FactTravelTicket.employee_id == current_user.employee_id)
 
-    # Business Unit Aggregation (Trip Grain + Leg Count + Spend)
-    bu_trips = {}
-    bu_legs = {}
-    bu_spend = {}
-    for t in flown_tickets:
-        bu = t.business_unit or "Unknown"
-        if bu not in bu_trips:
-            bu_trips[bu] = set()
-            bu_legs[bu] = 0
-            bu_spend[bu] = 0.0
-        bu_trips[bu].add(t.trip_id)
-        bu_legs[bu] += 1
-        bu_spend[bu] += float(t.amount_inr or 0.0)
+        # Business unit filter
+        if business_unit and business_unit.upper() != "ALL":
+            query = query.filter(func.lower(FactTravelTicket.business_unit) == business_unit.lower())
 
-    by_bu = [
-        {
-            "business_unit": bu,
-            "trip_count": len(bu_trips[bu]),
-            "leg_count": bu_legs[bu],
-            "total_spend_inr": round(bu_spend[bu], 2)
+        # Match the expression index and retain quarter semantics across years.
+        q = (quarter or "ALL").upper()
+        if q in ("Q1", "Q2", "Q3", "Q4"):
+            start = 3 * (int(q[1]) - 1) + 1
+            month = func.substr(FactTravelTicket.travel_date, literal_column("6"), literal_column("2"))
+            query = query.filter(month.in_([f"{n:02}" for n in range(start, start + 3)]))
+
+        # Aggregate filtered tickets directly from database
+        filtered_tickets = query.all()
+
+        total_tickets = len(filtered_tickets)
+        flown_tickets = [t for t in filtered_tickets if t.travelled_flag == 'Y']
+        cancelled_tickets = [t for t in filtered_tickets if t.travelled_flag == 'N']
+
+        total_spend_inr = sum(float(t.amount_inr or 0.0) for t in flown_tickets)
+
+        # Distinct trip counts (Trip Grain) vs ticket leg counts (Fact Grain)
+        total_distinct_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_id))
+        flown_distinct_trips = len(set(t.trip_id for t in flown_tickets if t.trip_id))
+        cancelled_distinct_trips = len(set(t.trip_id for t in cancelled_tickets if t.trip_id))
+        cross_border_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_classification == 'Cross-Border' and t.trip_id))
+        domestic_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_classification == 'Domestic' and t.trip_id))
+        multi_country_trips = len(set(t.trip_id for t in filtered_tickets if t.trip_classification == 'Multi-Country' and t.trip_id))
+        cancelled_count = len(cancelled_tickets)
+        pending_approvals_count = sum(1 for t in filtered_tickets if t.approval_status in ('PENDING', 'PENDING_APPROVAL'))
+
+        # Business Unit Aggregation (Trip Grain + Leg Count + Spend)
+        bu_trips = {}
+        bu_legs = {}
+        bu_spend = {}
+        for t in flown_tickets:
+            bu = t.business_unit or "Unknown"
+            if bu not in bu_trips:
+                bu_trips[bu] = set()
+                bu_legs[bu] = 0
+                bu_spend[bu] = 0.0
+            bu_trips[bu].add(t.trip_id)
+            bu_legs[bu] += 1
+            bu_spend[bu] += float(t.amount_inr or 0.0)
+
+        by_bu = [
+            {
+                "business_unit": bu,
+                "trip_count": len(bu_trips[bu]),
+                "leg_count": bu_legs[bu],
+                "total_spend_inr": round(bu_spend[bu], 2)
+            }
+            for bu in sorted(bu_trips.keys(), key=lambda x: bu_spend[x], reverse=True)
+        ]
+
+        # Travel Summary Aggregation (Core BI Requirement: Distinct Trips by Travel Summary)
+        summary_trips = {}
+        summary_legs = {}
+        for t in filtered_tickets:
+            lbl = t.travel_summary or "Other"
+            if lbl not in summary_trips:
+                summary_trips[lbl] = set()
+                summary_legs[lbl] = 0
+            summary_trips[lbl].add(t.trip_id)
+            summary_legs[lbl] += 1
+
+        by_summary = [
+            {"label": lbl, "count": len(summary_trips[lbl]), "leg_count": summary_legs[lbl]}
+            for lbl in sorted(summary_trips.keys(), key=lambda x: len(summary_trips[x]), reverse=True)
+        ]
+
+        # Monthly Trend from filtered flown tickets (Distinct Trips & Spend by Month)
+        month_trips = {}
+        month_legs = {}
+        month_spend = {}
+        for t in flown_tickets:
+            t_date = t.travel_date
+            m_key = t_date[:7] if (t_date and len(t_date) >= 7) else "2026-01"
+            if m_key not in month_trips:
+                month_trips[m_key] = set()
+                month_legs[m_key] = 0
+                month_spend[m_key] = 0.0
+            month_trips[m_key].add(t.trip_id)
+            month_legs[m_key] += 1
+            month_spend[m_key] += float(t.amount_inr or 0.0)
+
+        sorted_months = sorted(month_trips.keys())
+        monthly_data = [
+            {
+                "month": m,
+                "trips": len(month_trips[m]),
+                "leg_count": month_legs[m],
+                "spend_inr": round(month_spend[m], 2)
+            }
+            for m in sorted_months
+        ]
+
+        # Business Group Aggregation (Core PS-04 Reporting Dimension: Distinct Trips & Spend)
+        bg_trips = {}
+        bg_legs = {}
+        bg_spend = {}
+        for t in flown_tickets:
+            bg = t.business_group or "Unknown"
+            if bg not in bg_trips:
+                bg_trips[bg] = set()
+                bg_legs[bg] = 0
+                bg_spend[bg] = 0.0
+            bg_trips[bg].add(t.trip_id)
+            bg_legs[bg] += 1
+            bg_spend[bg] += float(t.amount_inr or 0.0)
+
+        by_bg = [
+            {
+                "business_group": bg,
+                "trip_count": len(bg_trips[bg]),
+                "leg_count": bg_legs[bg],
+                "total_spend_inr": round(bg_spend[bg], 2)
+            }
+            for bg in sorted(bg_trips.keys(), key=lambda x: bg_spend[x], reverse=True)
+        ]
+
+        emp_rows = session.query(
+            EmployeeMaster.employee_id,
+            EmployeeMaster.employee_name,
+            EmployeeMaster.business_unit,
+            EmployeeMaster.quarterly_allowance_inr,
+        ).filter(EmployeeMaster.is_current == 1).all()
+        emp_meta = {
+            r.employee_id: {
+                "name": r.employee_name,
+                "bu": r.business_unit or "General",
+                "allowance": float(r.quarterly_allowance_inr) if r.quarterly_allowance_inr is not None else None,
+            }
+            for r in emp_rows
         }
-        for bu in sorted(bu_trips.keys(), key=lambda x: bu_spend[x], reverse=True)
-    ]
 
-    # Travel Summary Aggregation (Core BI Requirement: Distinct Trips by Travel Summary)
-    summary_trips = {}
-    summary_legs = {}
-    for t in filtered_tickets:
-        lbl = t.travel_summary or "Other"
-        if lbl not in summary_trips:
-            summary_trips[lbl] = set()
-            summary_legs[lbl] = 0
-        summary_trips[lbl].add(t.trip_id)
-        summary_legs[lbl] += 1
 
-    by_summary = [
-        {"label": lbl, "count": len(summary_trips[lbl]), "leg_count": summary_legs[lbl]}
-        for lbl in sorted(summary_trips.keys(), key=lambda x: len(summary_trips[x]), reverse=True)
-    ]
-
-    # Monthly Trend from filtered flown tickets (Distinct Trips & Spend by Month)
-    month_trips = {}
-    month_legs = {}
-    month_spend = {}
-    for t in flown_tickets:
-        t_date = t.travel_date
-        m_key = t_date[:7] if (t_date and len(t_date) >= 7) else "2026-01"
-        if m_key not in month_trips:
-            month_trips[m_key] = set()
-            month_legs[m_key] = 0
-            month_spend[m_key] = 0.0
-        month_trips[m_key].add(t.trip_id)
-        month_legs[m_key] += 1
-        month_spend[m_key] += float(t.amount_inr or 0.0)
-
-    sorted_months = sorted(month_trips.keys())
-    monthly_data = [
-        {
-            "month": m,
-            "trips": len(month_trips[m]),
-            "leg_count": month_legs[m],
-            "spend_inr": round(month_spend[m], 2)
-        }
-        for m in sorted_months
-    ]
-
-    # Business Group Aggregation (Core PS-04 Reporting Dimension: Distinct Trips & Spend)
-    bg_trips = {}
-    bg_legs = {}
-    bg_spend = {}
-    for t in flown_tickets:
-        bg = t.business_group or "Unknown"
-        if bg not in bg_trips:
-            bg_trips[bg] = set()
-            bg_legs[bg] = 0
-            bg_spend[bg] = 0.0
-        bg_trips[bg].add(t.trip_id)
-        bg_legs[bg] += 1
-        bg_spend[bg] += float(t.amount_inr or 0.0)
-
-    by_bg = [
-        {
-            "business_group": bg,
-            "trip_count": len(bg_trips[bg]),
-            "leg_count": bg_legs[bg],
-            "total_spend_inr": round(bg_spend[bg], 2)
-        }
-        for bg in sorted(bg_trips.keys(), key=lambda x: bg_spend[x], reverse=True)
-    ]
-
-    emp_rows = session.query(
-        EmployeeMaster.employee_id,
-        EmployeeMaster.employee_name,
-        EmployeeMaster.business_unit,
-        EmployeeMaster.quarterly_allowance_inr,
-    ).filter(EmployeeMaster.is_current == 1).all()
-    emp_meta = {
-        r.employee_id: {
-            "name": r.employee_name,
-            "bu": r.business_unit or "General",
-            "allowance": float(r.quarterly_allowance_inr) if r.quarterly_allowance_inr is not None else None,
-        }
-        for r in emp_rows
-    }
-
-    session.close()
 
     mode_agg = {}
     total_cab_inr = 0.0
@@ -992,7 +1027,7 @@ def get_dashboard_stats(
         }
     }
     if not is_emp_scoped:
-        set_cached_api(cache_key, payload)
+        _API_CACHE.put(cache_token, payload)
     return payload
 
 # Dynamic Real Data Health Calculation
@@ -1070,15 +1105,83 @@ def run_system_tests(current_user: User = Depends(require_role(["manager", "admi
 
 @app.get("/api/employees")
 def get_all_employees(current_user: User = Depends(require_role(["manager", "admin"]))):
-    cached = get_cached_api("employees_list")
+    cache_token, cached = _API_CACHE.lookup("employees_list:" + datetime.date.today().isoformat())
     if cached is not None:
         return cached
 
-    session = SessionLocal()
-    try:
+    with SessionLocal() as session:
         ensure_database_populated(session)
         employees = session.query(EmployeeMaster).filter_by(is_current=1).all()
-        ticket_rows = session.query(
+        rows = directory_rows(session, employees)
+    _API_CACHE.put(cache_token, rows)
+    return rows
+
+
+# Coalesce concurrent cold fills without keeping a lock per search string.
+_directory_locks = [threading.Lock() for _ in range(32)]
+
+
+@app.get("/api/employees/page")
+def directory_page(page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100),
+                   search: str = Query("", max_length=150),
+                   category: str = Query("ALL", pattern="^(ALL|ALLOCATED|NULL|DUTY_OF_CARE)$"),
+                   current_user: User = Depends(require_role(["manager", "admin"]))):
+    key = json.dumps(["directory", page, size, category, search, datetime.date.today().isoformat()])
+    if search:
+        return load_directory_page(page, size, category, search, get_all_employees(current_user))
+    with _directory_locks[hash(key) % len(_directory_locks)]:
+        token, cached = _API_CACHE.lookup(key)
+        if cached is not None:
+            return cached
+        result = load_directory_page(page, size, category)
+        _API_CACHE.put(token, result)
+        return result
+
+
+def load_directory_page(page, size, category, search="", directory=None):
+    with SessionLocal() as session:
+        emp = EmployeeMaster
+        has_flight = session.query(FactTravelTicket.ticket_id).filter(
+            FactTravelTicket.employee_id == emp.employee_id,
+            FactTravelTicket.travelled_flag == "Y").exists()
+        current = session.query(emp).filter(emp.is_current == 1)
+        total = current.count()
+        missing = current.filter(emp.quarterly_allowance_inr.is_(None)).count()
+        duty = current.filter(has_flight).count()
+        criteria = {"ALLOCATED": emp.quarterly_allowance_inr.isnot(None),
+                    "NULL": emp.quarterly_allowance_inr.is_(None), "DUTY_OF_CARE": has_flight}
+        if category in criteria:
+            current = current.filter(criteria[category])
+        if search:
+            # Include computed duty fields in search, preserving existing matching semantics.
+            fields = ("employee_name", "employee_id", "business_unit", "department",
+                      "current_location", "current_hotel", "live_status")
+            needle = search.casefold()
+            matches = [row for row in directory
+                       if (category == "ALL" or
+                           (category == "NULL" and row["is_allowance_null"]) or
+                           (category == "ALLOCATED" and not row["is_allowance_null"]) or
+                           (category == "DUTY_OF_CARE" and row["flown_trips"]))
+                       and any(needle in (row[field] or "").casefold() for field in fields)]
+            matches.sort(key=lambda row: row["employee_id"])
+            count = len(matches)
+        else:
+            count = current.count() if category != "ALL" else total
+        pages = max(1, (count + size - 1) // size)
+        page = min(page, pages)
+        start = (page - 1) * size
+        if search:
+            items = matches[start:start + size]
+        else:
+            employees = current.order_by(emp.employee_id, emp.id).offset(start).limit(size).all()
+            items = directory_rows(session, employees, scoped=True)
+        result = {"items": items, "page": page, "pages": pages, "count": count,
+                "total": total, "allocated": total - missing, "missing": missing, "duty": duty}
+    return result
+
+
+def directory_rows(session, employees, scoped=False):
+    tickets = session.query(
             FactTravelTicket.employee_id,
             FactTravelTicket.travelled_flag,
             FactTravelTicket.amount_inr,
@@ -1090,10 +1193,10 @@ def get_all_employees(current_user: User = Depends(require_role(["manager", "adm
             FactTravelTicket.hotel_name,
             FactTravelTicket.local_transit_mode,
             FactTravelTicket.travel_mode,
-        ).all()
-    finally:
-        session.close()
-
+            )
+    if scoped:
+        tickets = tickets.filter(FactTravelTicket.employee_id.in_([e.employee_id for e in employees]))
+    ticket_rows = tickets.yield_per(500)
     today_iso = datetime.date.today().isoformat()
     stats_by_emp = {}
     duty_by_emp = {}
@@ -1180,7 +1283,6 @@ def get_all_employees(current_user: User = Depends(require_role(["manager", "adm
             "is_allowance_null": is_null
         })
 
-    set_cached_api("employees_list", emp_list)
     return emp_list
 
 
@@ -1361,6 +1463,7 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
             )
             session.add(emp)
             session.commit()
+            invalidate_api_cache()
             
         tickets = session.query(FactTravelTicket).filter_by(employee_id=employee_id).order_by(FactTravelTicket.ticket_id.desc()).all()
         flown_tickets = [t for t in tickets if t.travelled_flag == 'Y']
@@ -1729,7 +1832,7 @@ def manager_approval_action(req: ManagerApprovalAction, current_user: User = Dep
 
 @app.get("/api/pipeline/audit")
 def get_pipeline_audit_history(current_user: User = Depends(require_role(["manager", "admin"]))):
-    cached = get_cached_api("pipeline_audit")
+    cache_token, cached = _API_CACHE.lookup("pipeline_audit")
     if cached is not None:
         return cached
     session = SessionLocal()
@@ -1754,7 +1857,7 @@ def get_pipeline_audit_history(current_user: User = Depends(require_role(["manag
         for a in audits
     ]
     session.close()
-    set_cached_api("pipeline_audit", result)
+    _API_CACHE.put(cache_token, result)
     return result
 
 @app.get("/api/pipeline/quarantine")
@@ -2052,12 +2155,11 @@ def forecasting_data(
     q_key = (target_quarter or "ALL").upper()
     s_key = round(float(policy_shift_pct or 18.0), 1)
     cache_key = f"forecasting:{yr_key}:{q_key}:{s_key}"
-    cached = get_cached_api(cache_key)
+    cache_token, cached = _API_CACHE.lookup(cache_key)
     if cached is not None:
         return cached
-    session = SessionLocal()
-    ensure_database_populated(session)
-    session.close()
+    with SessionLocal() as session:
+        ensure_database_populated(session)
     try:
         data = get_spend_forecasting(
             target_year=target_year,
@@ -2066,7 +2168,7 @@ def forecasting_data(
         )
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    set_cached_api(cache_key, data)
+    _API_CACHE.put(cache_token, data)
     return data
 
 
@@ -2362,58 +2464,64 @@ def powerbi_live_csv_feed(
     if not authorized:
         raise HTTPException(status_code=401, detail="Invalid or missing Power BI feed token")
 
-    session = SessionLocal()
-    try:
-        res = session.execute(text("SELECT * FROM vw_travel ORDER BY travel_date DESC, ticket_id DESC"))
-        col_names = list(res.keys())
-        rows = res.fetchall()
-        buf = io.StringIO()
-        writer = csv.writer(buf)
-        writer.writerow(col_names)
-        for row in rows:
-            writer.writerow([
-                v.isoformat() if isinstance(v, (datetime.date, datetime.datetime)) else v
-                for v in row
-            ])
-        return Response(
-            content=buf.getvalue().encode("utf-8"),
-            media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": 'inline; filename="vw_travel.csv"',
-                "Cache-Control": "no-store, no-cache, must-revalidate",
-            },
-        )
-    finally:
-        session.close()
+    return StreamingResponse(travel_feed(csv_format=True), media_type="text/csv",
+                             headers={"Content-Disposition": 'inline; filename="vw_travel.csv"',
+                                      "Cache-Control": "no-store, no-cache, must-revalidate"})
+
+
+def travel_feed(csv_format=False):
+    with SessionLocal() as session:
+        result = session.execute(text("SELECT * FROM vw_travel ORDER BY travel_date DESC, ticket_id DESC")
+                                 .execution_options(yield_per=500))
+        if csv_format:
+            buffer = io.StringIO()
+            writer = csv.writer(buffer)
+            writer.writerow(result.keys())
+            for row in result:
+                writer.writerow([v.isoformat() if isinstance(v, (datetime.date, datetime.datetime))
+                                 else v for v in row])
+                if buffer.tell() >= 65536:
+                    yield buffer.getvalue()
+                    buffer.seek(0)
+                    buffer.truncate()
+            yield buffer.getvalue()
+        else:
+            from fastapi.encoders import jsonable_encoder
+            yield "["
+            first = True
+            for batch in result.mappings().partitions(250):
+                yield ("" if first else ",") + ",".join(
+                    json.dumps(jsonable_encoder(dict(row)), ensure_ascii=False) for row in batch)
+                first = False
+            yield "]"
 
 
 @app.get("/api/powerbi/feed")
 def powerbi_live_feed(current_user: User = Depends(get_current_user)):
-    session = SessionLocal()
-    try:
-        results = session.execute(text("SELECT * FROM vw_travel ORDER BY travel_date DESC, ticket_id DESC")).mappings().all()
-        serialized = []
-        for r in results:
-            d = dict(r)
-            for k, v in d.items():
-                if isinstance(v, (datetime.date, datetime.datetime)):
-                    d[k] = v.isoformat()
-                elif hasattr(v, "__float__") and not isinstance(v, (int, float, str, bool)):
-                    d[k] = float(v)
-            serialized.append(d)
-        return serialized
-    finally:
-        session.close()
+    return StreamingResponse(travel_feed(), media_type="application/json")
+
 
 @app.get("/api/powerbi/analytics")
 def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
-    cached = get_cached_api("powerbi_analytics")
+    cache_token, cached = _API_CACHE.lookup("powerbi_analytics")
     if cached is not None:
         return cached
     session = SessionLocal()
     try:
-        tickets = session.query(FactTravelTicket).all()
-        employees = session.query(EmployeeMaster).all()
+        tickets = session.query(
+            FactTravelTicket.amount_inr,
+            FactTravelTicket.booking_channel,
+            FactTravelTicket.business_unit,
+            FactTravelTicket.cabin_class,
+            FactTravelTicket.dest_city,
+            FactTravelTicket.employee_id,
+            FactTravelTicket.origin_city,
+            FactTravelTicket.travel_date,
+            FactTravelTicket.travelled_flag,
+            FactTravelTicket.trip_classification,
+            FactTravelTicket.trip_id
+        ).all()
+        employees = session.query(EmployeeMaster.business_unit, EmployeeMaster.quarterly_allowance_inr).yield_per(500)
         quarantined_count = session.query(QuarantinedRecord).count()
         
         # Budgets by BU: authoritative allowances only (never invent defaults)
@@ -2682,7 +2790,7 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
             "dax_measures": dax_measures,
             "fx_rates": fx_rates_list
         }
-        set_cached_api("powerbi_analytics", pbi_payload)
+        _API_CACHE.put(cache_token, pbi_payload)
         return pbi_payload
     finally:
         session.close()
@@ -2691,13 +2799,6 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
 
 @app.get("/api/export/csv")
 def export_vw_travel_csv():
-    session = SessionLocal()
-    tickets = session.query(FactTravelTicket).all()
-    session.close()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    
     headers = [
         "ticket_id", "trip_id", "batch_id", "employee_id", "employee_name",
         "business_unit", "department", "issue_date", "travel_date", "return_date",
@@ -2705,23 +2806,24 @@ def export_vw_travel_csv():
         "dest_iso", "ticket_status", "amount_inr", "booking_channel", "cabin_class",
         "travelled_flag", "trip_classification", "travel_summary", "policy_compliance_status", "approval_status", "override_applied"
     ]
-    writer.writerow(headers)
 
-    for t in tickets:
-        writer.writerow([
-            t.ticket_id, t.trip_id, t.batch_id, t.employee_id, t.employee_name,
-            t.business_unit, t.department, t.issue_date, t.travel_date, t.return_date,
-            t.origin_city, t.origin_country, t.dest_city, t.dest_country, t.origin_iso,
-            t.dest_iso, t.ticket_status, t.amount_inr, t.booking_channel, t.cabin_class,
-            t.travelled_flag, t.trip_classification, t.travel_summary, t.policy_compliance_status, t.approval_status, t.override_applied
-        ])
+    def chunks():
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(headers)
+        with SessionLocal() as session:
+            columns = [getattr(FactTravelTicket, name) for name in headers]
+            for row in session.query(*columns).yield_per(500):
+                writer.writerow(row)
+                if output.tell() >= 65536:
+                    yield output.getvalue()
+                    output.seek(0)
+                    output.truncate()
+            yield output.getvalue()
 
-    output.seek(0)
-    return StreamingResponse(
-        io.BytesIO(output.getvalue().encode("utf-8")),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=vw_travel_export.csv"}
-    )
+    return StreamingResponse(chunks(), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=vw_travel_export.csv"})
+
 
 @app.post("/api/assistant/query")
 def assistant_query(req: AIQueryRequest, current_user: User = Depends(get_current_user)):
@@ -2779,4 +2881,4 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", 8000))
     is_prod = not local_mode()
-    uvicorn.run("main:app", host=host, port=port, reload=not is_prod)
+    uvicorn.run("main:app", host=host, port=port, reload=not is_prod, access_log=not is_prod)

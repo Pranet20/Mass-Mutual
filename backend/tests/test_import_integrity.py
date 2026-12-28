@@ -24,7 +24,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(validation, "SessionLocal", sessions)
     monkeypatch.setattr(main, "ensure_database_populated", lambda session: None)
     monkeypatch.setattr(main, "generate_pbit_template", lambda: None)
-    monkeypatch.setattr(main, "_API_CACHE", {})
+    monkeypatch.setattr(main, "_API_CACHE", main.ResponseCache())
     manager = SimpleNamespace(role="manager", email="manager@example.org", employee_id=None)
     monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user, lambda: manager)
     # No lifespan here. Startup would seed the application's configured database.
@@ -41,8 +41,10 @@ def upload(client, body, target="employees"):
 def test_employee_only_and_cache(isolated):
     client, sessions = isolated
     assert client.get("/api/employees").json() == []
+    assert client.get("/api/employees/page").json()["total"] == 0
     assert upload(client, "employee_id,employee_name\nA,Sample").json()["created_count"] == 1
     assert client.get("/api/employees").json()[0]["employee_id"] == "A"
+    assert client.get("/api/employees/page").json()["total"] == 1
     assert upload(client, "employee_id,quarterly_allowance_inr\nA,1000").json()["updated_count"] == 1
     assert client.get("/api/employees").json()[0]["quarterly_allowance_inr"] == 1000
     with sessions() as db:

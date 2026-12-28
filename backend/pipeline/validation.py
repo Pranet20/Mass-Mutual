@@ -2,6 +2,7 @@ import os
 import sys
 import datetime
 import threading
+from sqlalchemy import text
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -31,6 +32,10 @@ def run_end_to_end_pipeline(csv_path: str = None, force_reprocess: bool = False,
     try:
         # One transaction covers the optional reset, employee sync and all ETL stages.
         with SessionLocal.begin() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                # Transaction-scoped across replicas, including rollback and disconnect.
+                if not session.scalar(text("SELECT pg_try_advisory_xact_lock(902501)")):
+                    return {"status": "CONCURRENCY_LOCKED", "message": "Pipeline already running"}
             if reset_fact:
                 for model in (FactTravelTicket, CleansedTicket, StagingTicket):
                     session.query(model).delete()
