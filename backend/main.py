@@ -1470,7 +1470,7 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
         cancelled_tickets = [t for t in tickets if t.travelled_flag == 'N']
         total_spent = sum(float(t.amount_inr or 0.0) for t in flown_tickets)
         
-        allowance = float(emp.quarterly_allowance_inr or 150000.0)
+        allowance = float(emp.quarterly_allowance_inr if emp.quarterly_allowance_inr is not None else 150000.0)
         remaining = max(0.0, allowance - total_spent)
         burn_pct = min(100.0, round((total_spent / allowance) * 100, 1)) if allowance > 0 else 0.0
         
@@ -2305,7 +2305,7 @@ def configure_powerbi(req: PowerBIConfigureRequest, current_user: User = Depends
     return update_powerbi_runtime_config(payload)
 
 @app.post("/api/powerbi/launch-desktop")
-def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
+def launch_powerbi_desktop(current_user: User = Depends(require_role(["manager", "admin"]))):
     """
     Triggers Windows desktop launch of Corporate_Travel_Analytics.pbip / .pbit.
     Returns status and acceptance testing checklist.
@@ -2406,7 +2406,7 @@ def download_pbit(request: Request, current_user: User = Depends(get_current_use
     )
 
 @app.get("/api/powerbi/pbix")
-def download_pbix(current_user: User = Depends(get_current_user)):
+def download_pbix(current_user: User = Depends(require_role(["manager", "admin"]))):
     candidates = [
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbix")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbix")),
@@ -2457,8 +2457,8 @@ def powerbi_live_csv_feed(
     authorized = verify_powerbi_feed_token(token)
     if not authorized and authorization and authorization.startswith("Bearer "):
         try:
-            get_current_user(authorization=authorization)
-            authorized = True
+            user = get_current_user(authorization=authorization)
+            authorized = user.role in {"manager", "admin"}
         except Exception:
             authorized = False
     if not authorized:
@@ -2497,7 +2497,7 @@ def travel_feed(csv_format=False):
 
 
 @app.get("/api/powerbi/feed")
-def powerbi_live_feed(current_user: User = Depends(get_current_user)):
+def powerbi_live_feed(current_user: User = Depends(require_role(["manager", "admin"]))):
     return StreamingResponse(travel_feed(), media_type="application/json")
 
 
@@ -2806,7 +2806,7 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
 # --- GOVERNED EXPORTS (CSV & PDF) ---
 
 @app.get("/api/export/csv")
-def export_vw_travel_csv():
+def export_vw_travel_csv(current_user: User = Depends(require_role(["manager", "admin"]))):
     headers = [
         "ticket_id", "trip_id", "batch_id", "employee_id", "employee_name",
         "business_unit", "department", "issue_date", "travel_date", "return_date",
