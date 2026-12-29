@@ -398,6 +398,17 @@ def test_35_powerbi_endpoints_security():
     token = auth_resp.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
+    assert client.get("/api/export/csv").status_code == 401
+    assert client.get("/api/export/csv", headers=headers).status_code == 200
+    login = client.post("/api/auth/login", json={
+        "email": "rajesh.sharma@travelintelligence.com", "password": "Rajesh#2026!"
+    })
+    employee = {"Authorization": "Bearer " + login.json()["access_token"]}
+    for route in ("export/csv", "powerbi/feed", "powerbi/pbix", "powerbi/pbit", "powerbi/pbip", "powerbi/live-feed.csv",
+                  "powerbi/analytics", "powerbi/embed-config", "export/pdf", "reports/briefing-html",
+                  "reports/audit-package-html"):
+        assert client.get("/api/" + route, headers=employee).status_code in (401, 403)
+
     # 3. Authenticated with Bearer Header
     feed_resp = client.get("/api/powerbi/feed", headers=headers)
     assert feed_resp.status_code == 200

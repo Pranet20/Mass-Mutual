@@ -32,6 +32,20 @@ def check(page, role):
             page.locator("aside:visible").get_by_text(tab, exact=True).click()
             expect(page.get_by_text("Loading workspace…", exact=True)).to_have_count(0)
             expect(page.locator("main > *").first).to_be_visible()
+            if tab == "Reports" and width == 1440:
+                with page.context.expect_page(timeout=6000) as opened:
+                    page.get_by_text("Open C-Suite Executive Briefing (HTML/PDF)").click()
+                child = opened.value
+                child.wait_for_url("blob:**",timeout=7000)
+                assert len(child.locator("body").inner_text()) > 100
+                child.close()
+                print("Briefing opened")
+                for label, ext in [("Download .CSV","csv"), ("Export .PDF","pdf")]:
+                    with page.expect_download(timeout=10000) as dl:
+                        page.get_by_text(label, exact=True).click()
+                    assert dl.value.suggested_filename.endswith(ext)
+                    assert dl.value.path().stat().st_size > 50
+                    print(ext,"downloaded")
             if tab == "Employees" and width == 390:
                 page.get_by_text("Next", exact=True).click()
                 expect(page.locator("tbody tr")).to_have_count(25)

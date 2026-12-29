@@ -1470,7 +1470,7 @@ def get_employee_detail(employee_id: str, current_user: User = Depends(get_curre
         cancelled_tickets = [t for t in tickets if t.travelled_flag == 'N']
         total_spent = sum(float(t.amount_inr or 0.0) for t in flown_tickets)
         
-        allowance = float(emp.quarterly_allowance_inr or 150000.0)
+        allowance = float(emp.quarterly_allowance_inr if emp.quarterly_allowance_inr is not None else 150000.0)
         remaining = max(0.0, allowance - total_spent)
         burn_pct = min(100.0, round((total_spent / allowance) * 100, 1)) if allowance > 0 else 0.0
         
@@ -2253,13 +2253,13 @@ def export_last_minute_bookings_csv(current_user: User = Depends(require_role(["
 @app.get("/api/reports/briefing-html", response_class=HTMLResponse)
 @app.get("/api/reports/briefing")
 @app.get("/api/export/csuite-briefing", response_class=HTMLResponse)
-def get_csuite_briefing():
+def get_csuite_briefing(current_user: User = Depends(require_role(["manager", "admin"]))):
     return generate_csuite_briefing_html()
 
 @app.get("/api/reports/audit-package-html", response_class=HTMLResponse)
 @app.get("/api/reports/audit-package", response_class=HTMLResponse)
 @app.get("/api/reports/5-page-report-html", response_class=HTMLResponse)
-def get_audit_package_html():
+def get_audit_package_html(current_user: User = Depends(require_role(["manager", "admin"]))):
     return generate_executive_audit_package_html()
 
 @app.get("/api/reports/executive-audit-package")
@@ -2268,7 +2268,7 @@ def get_audit_package_html():
 @app.get("/api/export/executive-audit-package")
 @app.get("/api/export/5-page-report-pdf")
 @app.get("/api/export/pdf")
-def get_audit_package_pdf(format: Optional[str] = Query(None, description="Format: 'pdf' or 'html'")):
+def get_audit_package_pdf(format: Optional[str] = Query(None, description="Format: 'pdf' or 'html'"), current_user: User = Depends(require_role(["manager", "admin"]))):
     if format and format.lower() == "html":
         return HTMLResponse(generate_executive_audit_package_html())
     pdf_bytes = generate_executive_audit_package_pdf_bytes()
@@ -2279,7 +2279,7 @@ def get_audit_package_pdf(format: Optional[str] = Query(None, description="Forma
     )
 
 @app.get("/api/powerbi/embed-config")
-def powerbi_embed_config(response: Response, current_user: User = Depends(get_current_user)):
+def powerbi_embed_config(response: Response, current_user: User = Depends(require_role(["manager", "admin"]))):
     """
     Returns secure Power BI embedding configuration metadata for the React client.
     Never exposes client secrets or service principal passwords.
@@ -2288,7 +2288,7 @@ def powerbi_embed_config(response: Response, current_user: User = Depends(get_cu
     return get_powerbi_embed_config()
 
 @app.post("/api/powerbi/test-connection")
-def test_powerbi_connection(req: Optional[PowerBITestConnectionRequest] = None, current_user: User = Depends(get_current_user)):
+def test_powerbi_connection(req: Optional[PowerBITestConnectionRequest] = None, current_user: User = Depends(require_role(["manager", "admin"]))):
     """
     Tests connectivity to Microsoft Entra ID authority and Power BI REST API.
     Optionally accepts ad-hoc credentials to test prior to saving.
@@ -2305,7 +2305,7 @@ def configure_powerbi(req: PowerBIConfigureRequest, current_user: User = Depends
     return update_powerbi_runtime_config(payload)
 
 @app.post("/api/powerbi/launch-desktop")
-def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
+def launch_powerbi_desktop(current_user: User = Depends(require_role(["manager", "admin"]))):
     """
     Triggers Windows desktop launch of Corporate_Travel_Analytics.pbip / .pbit.
     Returns status and acceptance testing checklist.
@@ -2370,7 +2370,7 @@ def launch_powerbi_desktop(current_user: User = Depends(get_current_user)):
 
 @app.get("/api/powerbi/pbit")
 @app.get("/api/powerbi/download")
-def download_pbit(request: Request, current_user: User = Depends(get_current_user)):
+def download_pbit(request: Request, current_user: User = Depends(require_role(["manager", "admin"]))):
     try:
         import sys
         powerbi_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi"))
@@ -2406,7 +2406,7 @@ def download_pbit(request: Request, current_user: User = Depends(get_current_use
     )
 
 @app.get("/api/powerbi/pbix")
-def download_pbix(current_user: User = Depends(get_current_user)):
+def download_pbix(current_user: User = Depends(require_role(["manager", "admin"]))):
     candidates = [
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics.pbix")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics.pbix")),
@@ -2430,7 +2430,7 @@ def download_pbix(current_user: User = Depends(get_current_user)):
 
 @app.get("/api/powerbi/pbip")
 @app.get("/api/powerbi/fabric-project")
-def download_fabric_project():
+def download_fabric_project(current_user: User = Depends(require_role(["manager", "admin"]))):
     zip_candidates = [
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "powerbi", "Corporate_Travel_Analytics_Fabric_Project.zip")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "powerbi", "Corporate_Travel_Analytics_Fabric_Project.zip")),
@@ -2457,8 +2457,8 @@ def powerbi_live_csv_feed(
     authorized = verify_powerbi_feed_token(token)
     if not authorized and authorization and authorization.startswith("Bearer "):
         try:
-            get_current_user(authorization=authorization)
-            authorized = True
+            user = get_current_user(authorization=authorization)
+            authorized = user.role in {"manager", "admin"}
         except Exception:
             authorized = False
     if not authorized:
@@ -2497,12 +2497,12 @@ def travel_feed(csv_format=False):
 
 
 @app.get("/api/powerbi/feed")
-def powerbi_live_feed(current_user: User = Depends(get_current_user)):
+def powerbi_live_feed(current_user: User = Depends(require_role(["manager", "admin"]))):
     return StreamingResponse(travel_feed(), media_type="application/json")
 
 
 @app.get("/api/powerbi/analytics")
-def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
+def get_powerbi_analytics(current_user: User = Depends(require_role(["manager", "admin"]))):
     cache_token, cached = _API_CACHE.lookup("powerbi_analytics")
     if cached is not None:
         return cached
@@ -2806,7 +2806,7 @@ def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
 # --- GOVERNED EXPORTS (CSV & PDF) ---
 
 @app.get("/api/export/csv")
-def export_vw_travel_csv():
+def export_vw_travel_csv(current_user: User = Depends(require_role(["manager", "admin"]))):
     headers = [
         "ticket_id", "trip_id", "batch_id", "employee_id", "employee_name",
         "business_unit", "department", "issue_date", "travel_date", "return_date",
