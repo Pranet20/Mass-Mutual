@@ -2253,13 +2253,13 @@ def export_last_minute_bookings_csv(current_user: User = Depends(require_role(["
 @app.get("/api/reports/briefing-html", response_class=HTMLResponse)
 @app.get("/api/reports/briefing")
 @app.get("/api/export/csuite-briefing", response_class=HTMLResponse)
-def get_csuite_briefing():
+def get_csuite_briefing(current_user: User = Depends(require_role(["manager", "admin"]))):
     return generate_csuite_briefing_html()
 
 @app.get("/api/reports/audit-package-html", response_class=HTMLResponse)
 @app.get("/api/reports/audit-package", response_class=HTMLResponse)
 @app.get("/api/reports/5-page-report-html", response_class=HTMLResponse)
-def get_audit_package_html():
+def get_audit_package_html(current_user: User = Depends(require_role(["manager", "admin"]))):
     return generate_executive_audit_package_html()
 
 @app.get("/api/reports/executive-audit-package")
@@ -2268,7 +2268,7 @@ def get_audit_package_html():
 @app.get("/api/export/executive-audit-package")
 @app.get("/api/export/5-page-report-pdf")
 @app.get("/api/export/pdf")
-def get_audit_package_pdf(format: Optional[str] = Query(None, description="Format: 'pdf' or 'html'")):
+def get_audit_package_pdf(format: Optional[str] = Query(None, description="Format: 'pdf' or 'html'"), current_user: User = Depends(require_role(["manager", "admin"]))):
     if format and format.lower() == "html":
         return HTMLResponse(generate_executive_audit_package_html())
     pdf_bytes = generate_executive_audit_package_pdf_bytes()
@@ -2279,7 +2279,7 @@ def get_audit_package_pdf(format: Optional[str] = Query(None, description="Forma
     )
 
 @app.get("/api/powerbi/embed-config")
-def powerbi_embed_config(response: Response, current_user: User = Depends(get_current_user)):
+def powerbi_embed_config(response: Response, current_user: User = Depends(require_role(["manager", "admin"]))):
     """
     Returns secure Power BI embedding configuration metadata for the React client.
     Never exposes client secrets or service principal passwords.
@@ -2288,7 +2288,7 @@ def powerbi_embed_config(response: Response, current_user: User = Depends(get_cu
     return get_powerbi_embed_config()
 
 @app.post("/api/powerbi/test-connection")
-def test_powerbi_connection(req: Optional[PowerBITestConnectionRequest] = None, current_user: User = Depends(get_current_user)):
+def test_powerbi_connection(req: Optional[PowerBITestConnectionRequest] = None, current_user: User = Depends(require_role(["manager", "admin"]))):
     """
     Tests connectivity to Microsoft Entra ID authority and Power BI REST API.
     Optionally accepts ad-hoc credentials to test prior to saving.
@@ -2502,7 +2502,7 @@ def powerbi_live_feed(current_user: User = Depends(require_role(["manager", "adm
 
 
 @app.get("/api/powerbi/analytics")
-def get_powerbi_analytics(current_user: User = Depends(get_current_user)):
+def get_powerbi_analytics(current_user: User = Depends(require_role(["manager", "admin"]))):
     cache_token, cached = _API_CACHE.lookup("powerbi_analytics")
     if cached is not None:
         return cached

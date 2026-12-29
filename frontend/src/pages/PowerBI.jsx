@@ -1,3 +1,4 @@
+import { privateReport } from '../utils/privateReport';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { 
@@ -35,27 +36,17 @@ export const PowerBI = () => {
     fetchAnalytics();
   }, []);
 
-  const handleDownloadPBIX = () => {
-    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    setRefreshToast('Downloading Corporate Travel Analytics All-in-One Report (.pbix)...');
-    window.location.href = `/api/powerbi/pbix?token=${encodeURIComponent(token)}`;
-    setTimeout(() => setRefreshToast(''), 4000);
+  const openPrivate = (url, file) => {
+    setRefreshToast('Preparing report…');
+    privateReport(url, file).then(() => setRefreshToast('')).catch(error => {
+      setRefreshToast(error.message);
+      setTimeout(() => setRefreshToast(''), 5000);
+    });
   };
-
-  const handleDownloadDynamicPBIT = () => {
-    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    setRefreshToast('Generating & downloading Live Dynamic Power BI Report (.pbit) synced with current dataset...');
-    window.location.href = `/api/powerbi/pbit?token=${encodeURIComponent(token)}`;
-    setTimeout(() => setRefreshToast(''), 4000);
-  };
-
-  const handleDownloadCSuiteMemo = () => {
-    window.open('/api/reports/briefing-html', '_blank');
-  };
-
-  const handleDownload5PageReport = () => {
-    window.open('/api/reports/audit-package-html', '_blank');
-  };
+  const handleDownloadPBIX = () => openPrivate('/api/powerbi/pbix', 'Corporate_Travel_Analytics.pbix');
+  const handleDownloadDynamicPBIT = () => openPrivate('/api/powerbi/pbit', 'Corporate_Travel_Analytics.pbit');
+  const handleDownloadCSuiteMemo = () => openPrivate('/api/reports/briefing-html');
+  const handleDownload5PageReport = () => openPrivate('/api/reports/audit-package-html');
 
   // Reconciled 14 Production DAX Measures
   const daxMeasures = [

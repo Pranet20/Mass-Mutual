@@ -1,3 +1,4 @@
+import { privateReport } from '../utils/privateReport';
 import { watchReport } from './embedSession';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
@@ -164,15 +165,13 @@ export const PowerBIReportEmbed = ({ liveAnalytics, onSwitchToFallback }) => {
 
   if (embedStatus === 'loading') return <p role="status">Connecting to Power BI…</p>;
 
-  const handleOpenPowerBIStudio = async () => {
-    try {
-      await axios.post('/api/powerbi/launch-desktop');
-    } catch {
-      // Backend may be remote on Render
+  const handleOpenPowerBIStudio = () => {
+    void axios.post('/api/powerbi/launch-desktop').catch(() => {});
+    if (embedConfig?.web_report_url) {
+      window.open(embedConfig.web_report_url, '_blank', 'noopener,noreferrer');
+    } else {
+      privateReport('/api/reports/audit-package-html').catch(error => window.alert(error.message));
     }
-    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
-    const reportUrl = embedConfig?.web_report_url || `/api/reports/audit-package-html?token=${encodeURIComponent(token)}`;
-    window.open(reportUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleOpenWebReport = () => {

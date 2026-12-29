@@ -1,3 +1,4 @@
+import { privateReport } from '../utils/privateReport';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { FileText, Download, Printer, FileSpreadsheet, ExternalLink, Database, Activity, CheckCircle2, ShieldCheck, Zap } from 'lucide-react';
@@ -57,9 +58,8 @@ export const Reports = () => {
   };
 
   const openBriefing = () => {
-    if (!window.open('/api/reports/briefing-html', '_blank')) {
-      setReportError('Allow pop-ups to open the executive briefing.');
-    }
+    setReportError('');
+    privateReport('/api/reports/briefing-html').catch(error => setReportError(error.message));
   };
 
   return (

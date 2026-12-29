@@ -38,6 +38,10 @@ def test_unique_pdf_route(monkeypatch):
     monkeypatch.setattr(main, "generate_executive_audit_package_pdf_bytes", lambda: b"%PDF-test")
     monkeypatch.setattr(main, "generate_executive_audit_package_html", lambda: "<h1>Report</h1>")
     client = TestClient(main.app)
+    assert client.get("/api/export/pdf").status_code == 401
+    from types import SimpleNamespace
+    monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user,
+                        lambda: SimpleNamespace(role="manager"))
     assert client.get("/api/export/pdf").content == b"%PDF-test"
     assert client.get("/api/export/pdf?format=html").text == "<h1>Report</h1>"
 
