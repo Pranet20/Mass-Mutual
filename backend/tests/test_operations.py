@@ -79,3 +79,14 @@ def test_expiry_capacity_and_late_fill(monkeypatch):
     cache.put(cache.lookup("e")[0], "expired")
     assert cache.lookup("e")[1] is None
     assert not cache.entries
+
+
+def test_explicit_zero_allowance_is_not_missing(api):
+    with main.SessionLocal.begin() as session:
+        employee = session.query(main.EmployeeMaster).filter_by(employee_id="E01").one()
+        employee.quarterly_allowance_inr = 0
+    detail = api.get("/api/employees/E01").json()
+    assert detail["quarterly_allowance_inr"] == 0
+    assert detail["remaining_allowance_inr"] == 0
+    assert detail["allowance_burn_pct"] == 0
+    assert api.get("/api/employees/E00").json()["quarterly_allowance_inr"] == 150000
